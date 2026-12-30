@@ -211,6 +211,21 @@ button { -webkit-appearance: none; appearance: none; }
 .splash-note { font-size: 11px; color: var(--sec); margin-top: 24px; line-height: 1.6; max-width: 460px; }
 .splash-credit { font-size: 9px; letter-spacing: .12em; color: var(--muted); margin-top: 8px; text-transform: uppercase; }
 
+
+/* my patches / save dialog */
+.pbar { margin: 4px 0 10px; }
+.savemsg { font-size: 12px; line-height: 1.5; color: var(--ink); border: 1px solid var(--line); border-left: 2px solid var(--acc); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.subhead { display: flex; align-items: baseline; gap: 12px; margin: 16px 0 8px; flex-wrap: wrap; }
+.subhead h3 { margin: 0; font-weight: 400; font-size: 15px; letter-spacing: .16em; }
+.patchitem.user { grid-template-columns: 44px 1fr auto; grid-template-rows: auto; align-items: center; cursor: default; gap: 0 6px; }
+.patchitem.user .pnum { grid-row: auto; }
+.pnamebtn { background: none; border: 0; color: var(--ink); font: inherit; text-align: left; padding: 0; cursor: pointer; display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 44px; justify-content: center; }
+.pacts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.namedlg { max-width: 560px; }
+.namebody { padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+.nameinput { width: 100%; box-sizing: border-box; background: var(--well); border: 1px solid var(--linehi); border-radius: 8px; color: var(--ink); font-family: var(--mono); font-size: 22px; padding: 12px 14px; min-height: 52px; -webkit-user-select: text; user-select: text; outline: none; }
+.nameinput:focus { border-color: var(--acc); }
+
 @media (max-height: 700px) { #play { height: 144px; } }
 @media (max-width: 820px) {
   .fxcols { grid-template-columns: 1fr; }
@@ -365,6 +380,686 @@ var PRESETS = [
   { name: "Dub Delay", cat: 1, s: { zone: { osc1: { wave: 1, pw: -25, level: 100, subLvl: 55, subOct: 0, env: { a: 0, d: 55, s: 90, r: 35 } }, osc2: { on: false }, cosm1: { on: true, type: 10, params: [0, 40, 0, 0, 68, 15, 0, 42], env: { a: 0, d: 55, s: 40, r: 40 } }, tva: { env: { a: 0, d: 58, s: 85, r: 40 } }, sends: { mfx: 75, rev: 22 } }, mfx: { on: true, type: 11, level: 82, revSend: 35, params: [50, 68, 70, 64, 45, 64] }, rev: { on: true, type: 4, level: 62 } } },
   { name: "Pseudo 8bit", cat: 1, s: { zone: { osc1: { type: 1, pcmWave: 13, level: 105, env: { a: 0, d: 50, s: 75, r: 25 } }, osc2: { wave: 1, pw: -25, coarse: 12, level: 70, env: { a: 0, d: 50, s: 75, r: 25 } }, cosm1: { on: true, type: 15, params: [80, 55, 70, 100, 64, 64, 64, 64] }, tva: { env: { a: 0, d: 55, s: 80, r: 28 } }, sends: { mfx: 50, rev: 15 } }, mfx: { on: true, type: 40, level: 78, revSend: 20, params: [50, 55, 64, 64, 64, 64] }, rev: { on: true, type: 1, level: 45 } } }
 ];
+
+
+// ===== presets-extra.js =====
+// VXT Web: extended factory bank (original patches in the style of the V-Synth XT).
+// Uses the full engine: OSC 1/2 (analog + PCM), MOD, COSM 1/2, TVA, MFX, chorus,
+// reverb, matrix, envelopes, LFOs and ARP. The 28 presets in data.js stay first.
+
+function CX(t, p, e, l) {
+  var c = { on: t !== 0, type: t };
+  if (p) c.params = p;
+  if (e) c.env = { a: e[0], d: e[1], s: e[2], r: e[3] };
+  if (l) c.lfo = { wave: l[0], rate: l[1], delay: l[2] || 0, keySync: l[3] !== false };
+  return c;
+}
+function MX(rows) {
+  var m = matrixDefault();
+  for (var i = 0; i < rows.length && i < 8; i++) {
+    var r = rows[i];
+    m[i] = { source: r[0], dest1: r[1] || 0, sens1: r[2] || 0, dest2: r[3] || 0, sens2: r[4] || 0 };
+  }
+  return m;
+}
+function G(name, cat, o) {
+  o = o || {};
+  var s = {};
+  if (o.mono) s.monoPoly = 1;
+  if (o.legato) s.legato = true;
+  if (o.porta != null) { s.portaSw = true; s.portaTime = o.porta; }
+  if (o.oct) s.octaveShift = o.oct;
+  if (o.coarse) s.coarseTune = o.coarse;
+  if (o.fine) s.fineTune = o.fine;
+  if (o.tempo) s.tempo = o.tempo;
+  if (o.bend) { s.bendUp = o.bend; s.bendDown = o.bend; }
+  var z = {};
+  z.osc1 = o.o1 || {};
+  z.osc2 = o.o2 ? o.o2 : { on: false };
+  if (o.o2) z.osc2 = o.o2;
+  if (o.mod) z.mod = { on: true, type: o.mod[0], origLvl: o.mod[1] == null ? 80 : o.mod[1] };
+  if (o.c1) z.cosm1 = o.c1;
+  if (o.c2) z.cosm2 = o.c2;
+  if (o.tva) z.tva = { level: o.tva[0], env: { a: o.tva[1], d: o.tva[2], s: o.tva[3], r: o.tva[4] } };
+  if (o.pan != null) { z.tva = z.tva || {}; z.tva.pan = o.pan; }
+  if (o.tl) { z.tva = z.tva || {}; z.tva.lfo = { wave: o.tl[0], rate: o.tl[1], delay: o.tl[2] || 0, keySync: o.tl[3] !== false }; z.tva.lvlLfo = o.tl[4] || 0; z.tva.panLfo = o.tl[5] || 0; }
+  if (o.sends) z.sends = { mfx: o.sends[0], cho: o.sends[1], rev: o.sends[2] };
+  s.zone = z;
+  if (o.mfx) s.mfx = { on: true, type: o.mfx[0], level: o.mfx[1] == null ? 90 : o.mfx[1], choSend: o.mfx[2] || 0, revSend: o.mfx[3] || 0, params: o.mfx[4] || [64, 64, 64, 64, 64, 64] };
+  if (o.cho) s.cho = { on: true, type: o.cho[0], level: o.cho[1] == null ? 75 : o.cho[1], revSend: o.cho[2] || 0, params: o.cho[3] || [50, 64, 64, 64] };
+  if (o.rev === false) s.rev = { on: false };
+  else if (o.rev) s.rev = { on: true, type: o.rev[0], level: o.rev[1] == null ? 64 : o.rev[1], params: o.rev[2] || [70, 45, 20, 70, 64] };
+  if (o.mx) s.matrix = MX(o.mx);
+  if (o.arp) s.arp = { on: true, hold: true, motif: o.arp[0], grid: o.arp[1], octaveRange: o.arp[2] || 0, endPoint: o.arp[3] == null ? 15 : o.arp[3], duration: o.arp[4] == null ? 65 : o.arp[4], kbdVelo: o.arp[5] == null ? 100 : o.arp[5], pattern: null };
+  return { name: name, cat: cat, s: s };
+}
+
+// ---------- BASS / GUITAR (cat 6) ----------
+PRESETS.push(
+  G("V-Bass Growl", 6, { mono: true, legato: true, porta: 14, oct: -1,
+    o1: { wave: 0, level: 118, env: { a: 0, d: 50, s: 95, r: 25 } },
+    o2: { wave: 1, pw: -20, coarse: -12, level: 78, env: { a: 0, d: 50, s: 95, r: 25 } },
+    c1: CX(16, [50, 74, 40, 36, 34, 22, 0, 127], [0, 55, 45, 30]),
+    c2: CX(1, [48, 70, 1, 100], [0, 50, 100, 30]),
+    tva: [116, 0, 52, 92, 24], sends: [55, 0, 8],
+    mfx: [5, 80, 0, 15, [46, 66, 68, 64, 64, 64]], rev: [1, 42] }),
+  G("Rubber Bass", 6, { mono: true, oct: -1,
+    o1: { type: 1, pcmWave: 10, level: 118, formant: -3, env: { a: 0, d: 48, s: 96, r: 26 } },
+    o2: { wave: 3, level: 70, pitch: -12, env: { a: 0, d: 50, s: 100, r: 26 } },
+    c1: CX(10, [4, 34, 0, 12, 58, 30, 0, 42], [0, 52, 50, 30]),
+    c2: CX(12, [24, 52, 74, 110], [0, 50, 100, 30]),
+    tva: [114, 0, 50, 94, 26], sends: [0, 0, 10], rev: [1, 40] }),
+  G("FM Sub Bass", 6, { mono: true, oct: -1,
+    o1: { wave: 3, level: 105, env: { a: 0, d: 55, s: 100, r: 28 } },
+    o2: { wave: 3, coarse: 12, level: 95, env: { a: 0, d: 45, s: 30, r: 28 } },
+    mod: [2, 62],
+    c1: CX(10, [4, 22, 0, 0, 52, 20, 0, 30], [0, 48, 40, 28]),
+    tva: [116, 0, 56, 96, 28], sends: [0, 0, 0], rev: false }),
+  G("Pluck Bass", 6, { mono: true, oct: -1,
+    o1: { type: 1, pcmWave: 9, level: 118, time: -6, env: { a: 0, d: 52, s: 20, r: 22 } },
+    o2: { wave: 0, level: 55, env: { a: 0, d: 45, s: 0, r: 20 } },
+    c1: CX(10, [4, 46, 0, 20, 66, 35, 0, 52], [0, 50, 20, 24]),
+    tva: [116, 0, 54, 26, 24], sends: [40, 0, 8],
+    mfx: [5, 68, 0, 0, [30, 68, 64, 64, 64, 64]], rev: [1, 38] }),
+  G("Wobble Bass", 6, { mono: true, oct: -1,
+    o1: { wave: 0, level: 115, env: { a: 0, d: 55, s: 100, r: 28 } },
+    o2: { wave: 1, pw: 10, coarse: -12, level: 80, env: { a: 0, d: 55, s: 100, r: 28 } },
+    c1: CX(10, [4, 88, 26, 0, 44, 25, 58, 18], [0, 55, 80, 30], [1, 36, 0, false]),
+    tva: [114, 0, 58, 96, 28], sends: [45, 0, 8],
+    mfx: [7, 82, 0, 10, [30, 70, 70, 50, 64, 64]], rev: [1, 36] }),
+  G("Pick Bass", 6, { oct: -1,
+    o1: { type: 1, pcmWave: 10, level: 112, formant: 4, env: { a: 0, d: 50, s: 40, r: 24 } },
+    o2: { type: 1, pcmWave: 5, level: 60, coarse: 12, env: { a: 0, d: 46, s: 20, r: 24 } },
+    c1: CX(10, [4, 38, 0, 10, 64, 40, 0, 40], [0, 52, 30, 26]),
+    c2: CX(12, [18, 48, 70, 105], [0, 50, 100, 26]),
+    tva: [114, 0, 52, 30, 26], sends: [0, 0, 12], cho: [1, 52, 15, [36, 60, 64, 64]], rev: [2, 46] }),
+  G("Slap Funk Bass", 6, { oct: -1,
+    o1: { type: 1, pcmWave: 10, level: 112, formant: 8, env: { a: 0, d: 48, s: 24, r: 22 } },
+    o2: { wave: 0, level: 62, env: { a: 0, d: 44, s: 10, r: 22 } },
+    c1: CX(10, [1, 58, 0, 10, 76, 45, 12, 46], [0, 50, 26, 24], [0, 44, 0, false]),
+    tva: [114, 0, 50, 28, 24], sends: [55, 20, 10],
+    mfx: [7, 82, 20, 10, [26, 68, 76, 45, 64, 64]], rev: [2, 40] }),
+  G("Fifth Bass", 6, { mono: true, oct: -1,
+    o1: { wave: 1, pw: -12, level: 110, env: { a: 0, d: 50, s: 92, r: 26 } },
+    o2: { wave: 0, coarse: 7, level: 70, env: { a: 0, d: 50, s: 80, r: 26 } },
+    c1: CX(16, [46, 58, 34, 40, 20, 20, 0, 127], [0, 55, 55, 30]),
+    tva: [114, 0, 52, 90, 26], sends: [40, 0, 10],
+    mfx: [11, 62, 0, 18, [28, 66, 50, 64, 30, 64]], rev: [3, 42] }),
+  G("Reso Comb Bass", 6, { mono: true, oct: -1,
+    o1: { wave: 0, level: 112, env: { a: 0, d: 50, s: 90, r: 26 } },
+    c1: CX(8, [34, 88, 64, 64, 64, 64, 64, 64], [0, 50, 80, 28]),
+    c2: CX(10, [4, 20, 0, 0, 56, 20, 0, 30], [0, 50, 50, 28]),
+    tva: [112, 0, 52, 90, 26], sends: [30, 0, 10], rev: [1, 40] }),
+  G("Dist Fretless", 6, { mono: true, legato: true, porta: 30, oct: -1,
+    o1: { wave: 9, level: 108, env: { a: 0, d: 55, s: 95, r: 30 } },
+    o2: { wave: 0, level: 60, fine: -8, env: { a: 0, d: 55, s: 90, r: 30 } },
+    c1: CX(1, [62, 60, 2, 96], [0, 50, 100, 30]),
+    c2: CX(10, [4, 30, 0, 0, 58, 30, 0, 40], [0, 55, 60, 30]),
+    tva: [112, 2, 56, 92, 32], sends: [45, 0, 18],
+    mfx: [11, 66, 0, 22, [34, 64, 54, 64, 36, 64]], rev: [3, 50] })
+);
+
+// ---------- LEAD (cat 2) ----------
+PRESETS.push(
+  G("V-Synth Lead", 2, { mono: true, porta: 16,
+    o1: { wave: 6, level: 108, fat: 60, env: { a: 0, d: 52, s: 96, r: 30 } },
+    o2: { wave: 0, coarse: 12, level: 60, fine: 7, env: { a: 0, d: 52, s: 90, r: 30 } },
+    c1: CX(10, [4, 42, 0, 0, 78, 30, 0, 40], [0, 55, 60, 34]),
+    tva: [108, 0, 54, 94, 32], sends: [48, 0, 22],
+    mfx: [5, 68, 0, 12, [36, 68, 66, 64, 64, 64]], rev: [3, 56] }),
+  G("Square Whistle", 2, { mono: true, porta: 10,
+    o1: { wave: 1, pw: -8, level: 105, env: { a: 4, d: 50, s: 100, r: 34 } },
+    c1: CX(10, [1, 66, 0, 0, 86, 40, 8, 20], [0, 50, 80, 34], [1, 52, 8, false]),
+    tva: [104, 6, 54, 96, 36], sends: [40, 0, 24],
+    mfx: [10, 62, 0, 20, [30, 66, 50, 64, 64, 64]], rev: [4, 58] }),
+  G("Ribbon Lead", 2, { mono: true, legato: true, porta: 36, bend: 7,
+    o1: { wave: 0, level: 102, env: { a: 2, d: 55, s: 95, r: 36 } },
+    o2: { type: 1, pcmWave: 1, level: 78, formant: 3, env: { a: 6, d: 55, s: 92, r: 38 } },
+    c1: CX(10, [4, 38, 0, 0, 72, 25, 0, 34], [0, 55, 70, 36]),
+    tva: [106, 4, 56, 95, 38], sends: [52, 0, 26],
+    mfx: [24, 74, 0, 24, [24, 72, 60, 64, 64, 64]], rev: [4, 58] }),
+  G("Hyper Lead", 2, { mono: true, porta: 12,
+    o1: { wave: 11, fat: 90, level: 104, env: { a: 0, d: 52, s: 98, r: 32 } },
+    o2: { wave: 0, coarse: -12, level: 68, fine: -7, env: { a: 0, d: 52, s: 95, r: 32 } },
+    mod: [3, 40],
+    c1: CX(10, [4, 46, 0, 0, 82, 30, 0, 44], [0, 55, 55, 34]),
+    tva: [106, 0, 54, 95, 34], sends: [42, 40, 24],
+    mfx: [11, 68, 0, 26, [34, 72, 52, 64, 32, 64]], cho: [2, 70, 20, [42, 72, 64, 64]], rev: [4, 56] }),
+  G("Juno Lead", 2, { mono: true, porta: 18,
+    o1: { wave: 5, level: 106, env: { a: 0, d: 52, s: 96, r: 32 } },
+    o2: { wave: 1, pw: 10, coarse: 12, level: 60, env: { a: 0, d: 50, s: 90, r: 32 } },
+    c1: CX(10, [4, 38, 0, 0, 74, 30, 0, 38], [0, 54, 62, 34]),
+    tva: [106, 0, 54, 94, 34], sends: [36, 50, 20],
+    mfx: [10, 64, 0, 22, [32, 66, 48, 64, 64, 64]], cho: [3, 72, 20, [30, 70, 64, 64]], rev: [4, 52] }),
+  G("Screamer", 2, { mono: true, porta: 6,
+    o1: { wave: 9, level: 110, fat: 40, env: { a: 0, d: 50, s: 100, r: 28 } },
+    c1: CX(1, [84, 62, 2, 100], [0, 50, 100, 30]),
+    c2: CX(10, [4, 52, 0, 0, 82, 30, 10, 34], [0, 52, 65, 30]),
+    tva: [108, 0, 52, 96, 30], sends: [68, 0, 14],
+    mfx: [5, 86, 0, 10, [64, 66, 74, 64, 64, 64]], rev: [2, 48] }),
+  G("Soft Voice Lead", 2, { mono: true, porta: 20,
+    o1: { type: 1, pcmWave: 2, level: 105, formant: 2, env: { a: 14, d: 60, s: 96, r: 46 } },
+    o2: { wave: 3, level: 55, coarse: 12, env: { a: 18, d: 60, s: 95, r: 46 } },
+    c1: CX(10, [4, 20, 0, 0, 68, 20, 10, 26], [12, 60, 80, 48], [0, 30, 0, false]),
+    tva: [104, 16, 62, 96, 48], sends: [45, 30, 40],
+    mfx: [11, 62, 25, 30, [36, 68, 44, 64, 34, 64]], cho: [1, 62, 20, [34, 64, 64, 64]], rev: [4, 64] }),
+  G("Digital Siren", 2, { mono: true, porta: 8,
+    o1: { wave: 13, level: 102, env: { a: 0, d: 52, s: 96, r: 30 } },
+    o2: { wave: 0, coarse: 7, level: 82, env: { a: 0, d: 52, s: 96, r: 30 } },
+    mod: [2, 70],
+    c1: CX(10, [4, 48, 0, 0, 80, 25, 0, 38], [0, 52, 60, 32]),
+    tva: [106, 0, 54, 95, 32], sends: [56, 0, 20],
+    mfx: [20, 78, 0, 18, [30, 76, 60, 64, 64, 64]], rev: [4, 50] })
+);
+// ---------- PAD / STRINGS (cat 3) ----------
+PRESETS.push(
+  G("V-Angel Pad", 3, {
+    o1: { type: 1, pcmWave: 15, level: 104, formant: -2, env: { a: 34, d: 70, s: 100, r: 72 } },
+    o2: { type: 1, pcmWave: 3, level: 78, coarse: 12, fine: 5, env: { a: 40, d: 70, s: 100, r: 78 } },
+    c1: CX(10, [0, 18, 0, 0, 70, 25, 12, 20], [36, 70, 85, 72], [0, 22, 10, false]),
+    tva: [104, 36, 72, 100, 78], sends: [0, 55, 55], cho: [4, 72, 30, [24, 78, 64, 64]], rev: [5, 72, [84, 46, 28, 68, 64]] }),
+  G("Analog Strings", 3, {
+    o1: { wave: 0, level: 102, fat: 55, env: { a: 26, d: 68, s: 100, r: 66 } },
+    o2: { wave: 0, level: 88, fine: -9, env: { a: 30, d: 68, s: 100, r: 70 } },
+    c1: CX(10, [4, 20, 0, 0, 70, 30, 0, 22], [30, 68, 85, 68]),
+    tva: [102, 30, 70, 100, 72], sends: [0, 50, 42], cho: [2, 72, 28, [44, 72, 64, 64]], rev: [4, 62, [76, 48, 24, 70, 64]] }),
+  G("Celestial Pad", 3, {
+    o1: { type: 1, pcmWave: 3, level: 100, formant: 4, env: { a: 40, d: 72, s: 100, r: 80 } },
+    o2: { type: 1, pcmWave: 11, level: 66, coarse: 12, fine: 4, env: { a: 46, d: 72, s: 100, r: 82 } },
+    c1: CX(10, [0, 24, 0, 0, 72, 30, 14, 18], [42, 72, 85, 80], [0, 18, 16, false]),
+    tva: [100, 42, 74, 100, 84], sends: [55, 0, 55],
+    mfx: [18, 80, 25, 35, [20, 74, 64, 64, 64, 64]], rev: [5, 76, [90, 46, 30, 68, 64]] }),
+  G("Dark Matter Pad", 3, {
+    o1: { wave: 0, level: 104, fat: 70, env: { a: 30, d: 70, s: 100, r: 74 } },
+    o2: { wave: 0, level: 72, coarse: -12, fine: 8, env: { a: 36, d: 70, s: 100, r: 78 } },
+    c1: CX(10, [4, 42, 0, 0, 56, 20, 20, 26], [34, 70, 85, 76], [0, 14, 10, false]),
+    tva: [102, 32, 72, 100, 80], sends: [55, 0, 52],
+    mfx: [23, 74, 20, 28, [14, 66, 58, 64, 64, 64]], rev: [5, 74, [92, 52, 30, 62, 64]] }),
+  G("Glass Cathedral", 3, {
+    o1: { type: 1, pcmWave: 11, level: 100, formant: -4, env: { a: 20, d: 74, s: 92, r: 80 } },
+    o2: { type: 1, pcmWave: 15, level: 82, coarse: 0, fine: 6, env: { a: 26, d: 74, s: 100, r: 84 } },
+    c1: CX(10, [0, 22, 0, 0, 76, 25, 10, 20], [24, 74, 88, 80], [0, 24, 12, false]),
+    tva: [100, 24, 74, 98, 86], sends: [45, 0, 60],
+    mfx: [11, 66, 0, 35, [40, 68, 56, 64, 38, 64]], rev: [5, 78, [92, 44, 34, 72, 64]] }),
+  G("Sweep Pad", 3, {
+    o1: { wave: 11, fat: 85, level: 100, env: { a: 24, d: 70, s: 100, r: 70 } },
+    o2: { wave: 0, level: 70, coarse: -12, env: { a: 30, d: 70, s: 100, r: 74 } },
+    c1: CX(10, [4, 55, 0, 14, 40, 30, 24, 62], [62, 80, 70, 76], [1, 22, 0, false]),
+    tva: [102, 28, 72, 100, 76], sends: [40, 45, 50], cho: [3, 70, 25, [26, 76, 64, 64]], rev: [5, 70, [86, 48, 26, 68, 64]] }),
+  G("Warm Analog Pad", 3, {
+    o1: { wave: 5, level: 104, fat: 45, env: { a: 22, d: 68, s: 100, r: 64 } },
+    o2: { wave: 0, level: 66, coarse: -12, fine: 9, env: { a: 28, d: 68, s: 100, r: 68 } },
+    c1: CX(10, [4, 24, 0, 0, 66, 28, 0, 20], [26, 68, 85, 66]),
+    tva: [104, 26, 70, 100, 70], sends: [0, 48, 40], cho: [3, 74, 24, [24, 74, 64, 64]], rev: [4, 60, [72, 46, 22, 66, 64]] }),
+  G("Choir Strings", 3, {
+    o1: { type: 1, pcmWave: 4, level: 102, formant: -3, env: { a: 30, d: 70, s: 100, r: 70 } },
+    o2: { type: 1, pcmWave: 3, level: 78, fine: -6, env: { a: 36, d: 70, s: 100, r: 74 } },
+    c1: CX(10, [0, 16, 0, 0, 72, 30, 8, 18], [34, 70, 88, 72]),
+    tva: [100, 34, 72, 100, 76], sends: [0, 52, 50], cho: [1, 74, 28, [28, 70, 64, 64]], rev: [4, 66, [80, 48, 26, 70, 64]] }),
+  G("Formant Motion", 3, {
+    o1: { type: 1, pcmWave: 12, level: 100, formant: 0, formLfo: 26, env: { a: 28, d: 70, s: 100, r: 70 } },
+    o2: { type: 1, pcmWave: 16, level: 70, formant: -6, coarse: 12, env: { a: 34, d: 70, s: 100, r: 74 } },
+    c1: CX(10, [0, 26, 0, 0, 68, 20, 18, 20], [32, 70, 84, 72], [0, 16, 8, false]),
+    tva: [102, 30, 72, 100, 76], sends: [50, 0, 52],
+    mfx: [18, 76, 22, 30, [18, 70, 64, 64, 64, 64]], rev: [5, 72, [86, 50, 28, 68, 64]] }),
+  G("Hollow Pad", 3, {
+    o1: { wave: 1, pw: 8, level: 104, env: { a: 24, d: 70, s: 100, r: 68 } },
+    o2: { wave: 2, level: 72, coarse: 12, fine: 5, env: { a: 30, d: 70, s: 100, r: 72 } },
+    c1: CX(10, [5, 50, 0, 0, 60, 30, 10, 24], [28, 70, 86, 70], [0, 20, 10, false]),
+    tva: [104, 28, 72, 100, 72], sends: [0, 56, 46], cho: [6, 74, 24, [22, 78, 64, 64]], rev: [4, 64, [78, 46, 24, 66, 64]] }),
+  G("Nocturne Pad", 3, {
+    o1: { type: 1, pcmWave: 15, level: 102, formant: 3, env: { a: 30, d: 72, s: 100, r: 78 } },
+    o2: { wave: 3, level: 62, coarse: 12, levelLfo: 20, env: { a: 36, d: 72, s: 100, r: 80 } },
+    c1: CX(10, [4, 22, 0, 0, 64, 25, 12, 24], [34, 72, 86, 80], [1, 18, 12, false]),
+    tva: [102, 32, 74, 100, 84], tl: [1, 20, 10, false, 18, 0], sends: [0, 50, 56], cho: [2, 68, 26, [22, 74, 64, 64]], rev: [4, 70, [82, 48, 28, 70, 64]] }),
+  G("Hyper Sweep", 3, {
+    o1: { wave: 11, fat: 100, level: 100, env: { a: 20, d: 70, s: 100, r: 70 } },
+    o2: { type: 1, pcmWave: 4, level: 74, fine: -5, env: { a: 26, d: 70, s: 100, r: 74 } },
+    c1: CX(11, [4, 58, 30, 0, 36, 35, 30, 56], [58, 78, 66, 76], [0, 28, 0, false]),
+    tva: [100, 24, 72, 100, 76], sends: [45, 35, 50],
+    mfx: [18, 78, 20, 32, [24, 76, 64, 64, 64, 64]], rev: [5, 72, [88, 48, 28, 70, 64]] })
+);
+
+// ---------- VOX / CHOIR (cat 4) ----------
+PRESETS.push(
+  G("Vox Wave", 4, {
+    o1: { type: 1, pcmWave: 1, level: 108, formant: 2, env: { a: 8, d: 60, s: 96, r: 46 } },
+    o2: { type: 1, pcmWave: 16, level: 72, formant: 8, fine: -5, env: { a: 14, d: 60, s: 92, r: 54 } },
+    c1: CX(10, [1, 42, 0, 0, 82, 20, 12, 16], [10, 60, 80, 50], [0, 26, 0, false]),
+    tva: [108, 10, 64, 96, 54], sends: [0, 52, 36], cho: [2, 72, 24, [40, 70, 64, 64]], rev: [4, 62, [76, 48, 24, 70, 64]] }),
+  G("Choir Ahh", 4, {
+    o1: { type: 1, pcmWave: 3, level: 106, formant: 0, env: { a: 26, d: 68, s: 100, r: 66 } },
+    o2: { type: 1, pcmWave: 1, level: 72, coarse: 12, fine: 6, env: { a: 32, d: 68, s: 100, r: 70 } },
+    c1: CX(10, [0, 20, 0, 0, 74, 25, 10, 18], [30, 68, 86, 68]),
+    tva: [104, 28, 70, 100, 72], sends: [0, 56, 48], cho: [4, 74, 28, [24, 76, 64, 64]], rev: [5, 70, [84, 48, 26, 70, 64]] }),
+  G("Male Choir", 4, {
+    o1: { type: 1, pcmWave: 3, level: 108, formant: -10, env: { a: 20, d: 66, s: 100, r: 62 } },
+    o2: { type: 1, pcmWave: 2, level: 76, formant: -6, coarse: -12, env: { a: 24, d: 66, s: 100, r: 66 } },
+    c1: CX(10, [4, 16, 0, 0, 60, 22, 8, 20], [24, 66, 88, 64]),
+    tva: [106, 22, 68, 100, 68], sends: [0, 44, 46], cho: [1, 70, 26, [24, 66, 64, 64]], rev: [4, 64, [78, 50, 24, 66, 64]] }),
+  G("Robo Voice", 4, { mono: true, porta: 5,
+    o1: { type: 1, pcmWave: 16, level: 108, robot: true, env: { a: 0, d: 60, s: 96, r: 40 } },
+    o2: { wave: 0, level: 60, coarse: 12, env: { a: 0, d: 60, s: 90, r: 40 } },
+    c1: CX(10, [1, 50, 0, 0, 76, 20, 0, 30], [0, 58, 70, 40]),
+    c2: CX(8, [58, 64, 64, 64, 64, 64, 64, 64], [0, 56, 85, 40]),
+    tva: [106, 0, 60, 95, 40], sends: [48, 40, 28], cho: [2, 72, 24, [44, 68, 64, 64]], rev: [4, 60, [74, 48, 22, 70, 64]] }),
+  G("Aah Formant", 4, {
+    o1: { type: 1, pcmWave: 1, level: 108, formant: 0, formEnv: 22, env: { a: 6, d: 60, s: 95, r: 48 } },
+    o2: { wave: 3, level: 50, coarse: 12, env: { a: 10, d: 60, s: 90, r: 48 } },
+    c1: CX(10, [1, 48, 18, 0, 80, 30, 0, 22], [10, 60, 78, 50], [1, 30, 0, false]),
+    tva: [106, 8, 62, 95, 52], sends: [52, 0, 34],
+    mfx: [23, 72, 0, 26, [18, 64, 56, 64, 64, 64]], rev: [4, 60, [74, 48, 22, 70, 64]] }),
+  G("Talking Pad", 4, {
+    o1: { type: 1, pcmWave: 2, level: 104, formant: -2, formLfo: 30, env: { a: 26, d: 70, s: 100, r: 70 } },
+    o2: { type: 1, pcmWave: 1, level: 76, formant: 4, formLfo: -24, coarse: 12, env: { a: 32, d: 70, s: 100, r: 74 } },
+    c1: CX(10, [0, 34, 0, 0, 70, 20, 22, 18], [30, 70, 84, 72], [0, 20, 8, false]),
+    tva: [102, 30, 72, 100, 76], sends: [46, 0, 52],
+    mfx: [19, 76, 20, 28, [18, 70, 64, 64, 64, 64]], rev: [5, 72, [86, 48, 28, 68, 64]] })
+);
+// ---------- PIANO / KEYBOARDS (cat 5) ----------
+PRESETS.push(
+  G("V-Piano", 5, {
+    o1: { type: 1, pcmWave: 6, level: 110, env: { a: 0, d: 66, s: 30, r: 52 } },
+    o2: { wave: 3, level: 55, coarse: 12, env: { a: 0, d: 50, s: 0, r: 48 } },
+    c1: CX(10, [0, 16, 0, 0, 80, 45, 0, 26], [0, 60, 40, 48]),
+    tva: [110, 0, 66, 30, 52], sends: [0, 40, 24], cho: [1, 60, 20, [32, 62, 64, 64]], rev: [2, 56, [66, 46, 16, 72, 64]] }),
+  G("Electric Tines", 5, {
+    o1: { type: 1, pcmWave: 6, level: 106, formant: 2, env: { a: 0, d: 68, s: 34, r: 56 } },
+    o2: { type: 1, pcmWave: 11, level: 58, coarse: 12, env: { a: 0, d: 48, s: 0, r: 50 } },
+    mod: [1, 30],
+    c1: CX(10, [0, 22, 0, 0, 76, 40, 0, 30], [0, 62, 42, 50]),
+    tva: [108, 0, 68, 34, 56], tl: [1, 46, 0, false, 0, 26], sends: [46, 0, 28],
+    mfx: [26, 78, 0, 20, [42, 58, 64, 64, 64, 64]], rev: [4, 58, [72, 46, 22, 72, 64]] }),
+  G("Organ Draw", 5, {
+    o1: { type: 1, pcmWave: 8, level: 106, env: { a: 0, d: 60, s: 100, r: 14 } },
+    o2: { type: 1, pcmWave: 8, level: 70, coarse: 12, env: { a: 0, d: 60, s: 100, r: 14 } },
+    c1: CX(10, [4, 14, 0, 0, 74, 30, 0, 0], [0, 50, 100, 12]),
+    tva: [104, 0, 60, 100, 14], sends: [45, 40, 18],
+    mfx: [25, 76, 0, 16, [54, 58, 64, 64, 64, 64]], cho: [3, 64, 20, [36, 64, 64, 64]], rev: [2, 46, [60, 46, 12, 72, 64]] }),
+  G("Rock Organ", 5, {
+    o1: { type: 1, pcmWave: 8, level: 108, env: { a: 0, d: 60, s: 100, r: 12 } },
+    o2: { type: 1, pcmWave: 13, level: 64, coarse: 12, env: { a: 0, d: 60, s: 100, r: 12 } },
+    c1: CX(1, [52, 64, 1, 98], [0, 50, 100, 12]),
+    c2: CX(10, [4, 18, 0, 0, 72, 30, 0, 0], [0, 50, 100, 12]),
+    tva: [106, 0, 60, 100, 14], tl: [1, 52, 0, false, 14, 0], sends: [48, 0, 16],
+    mfx: [25, 78, 0, 14, [78, 60, 64, 64, 64, 64]], rev: [3, 48, [64, 46, 14, 70, 64]] }),
+  G("Clavinet", 5, {
+    o1: { type: 1, pcmWave: 9, level: 106, env: { a: 0, d: 54, s: 22, r: 26 } },
+    o2: { wave: 1, pw: -22, level: 78, env: { a: 0, d: 50, s: 16, r: 24 } },
+    c1: CX(10, [1, 56, 0, 0, 80, 35, 0, 36], [0, 54, 24, 28]),
+    tva: [108, 0, 56, 24, 28], sends: [48, 0, 16],
+    mfx: [23, 76, 0, 20, [24, 66, 58, 64, 64, 64]], rev: [2, 48, [62, 46, 12, 72, 64]] }),
+  G("Harpsichord", 5, {
+    o1: { type: 1, pcmWave: 9, level: 104, formant: 5, env: { a: 0, d: 60, s: 0, r: 44 } },
+    o2: { type: 1, pcmWave: 13, level: 64, coarse: 12, env: { a: 0, d: 54, s: 0, r: 40 } },
+    c1: CX(10, [1, 42, 0, 0, 86, 40, 0, 24], [0, 58, 20, 44]),
+    tva: [106, 0, 60, 12, 44], sends: [0, 44, 22], cho: [1, 58, 18, [28, 60, 64, 64]], rev: [4, 56, [72, 46, 20, 74, 64]] }),
+  G("Digit Bell Keys", 5, {
+    o1: { type: 1, pcmWave: 13, level: 102, env: { a: 0, d: 64, s: 22, r: 54 } },
+    o2: { type: 1, pcmWave: 7, level: 66, coarse: 12, env: { a: 0, d: 56, s: 0, r: 50 } },
+    c1: CX(10, [0, 30, 0, 0, 84, 40, 0, 28], [0, 60, 36, 52]),
+    tva: [106, 0, 64, 24, 54], sends: [50, 0, 30],
+    mfx: [11, 66, 0, 28, [36, 70, 50, 64, 34, 64]], rev: [5, 66, [82, 46, 24, 72, 64]] }),
+  G("Wurly Drive", 5, {
+    o1: { type: 1, pcmWave: 6, level: 108, formant: -4, env: { a: 0, d: 64, s: 30, r: 50 } },
+    o2: { wave: 2, level: 60, env: { a: 0, d: 52, s: 0, r: 46 } },
+    c1: CX(1, [38, 58, 1, 96], [0, 56, 100, 50]),
+    c2: CX(10, [4, 22, 0, 0, 70, 35, 0, 24], [0, 62, 40, 50]),
+    tva: [108, 0, 64, 32, 50], tl: [1, 50, 0, false, 0, 22], sends: [50, 0, 24],
+    mfx: [26, 78, 0, 18, [44, 56, 64, 64, 64, 64]], rev: [2, 52, [64, 46, 14, 72, 64]] }),
+  G("Combo Organ", 5, {
+    o1: { type: 1, pcmWave: 8, level: 102, formant: 4, env: { a: 0, d: 60, s: 100, r: 14 } },
+    o2: { wave: 1, pw: 0, level: 64, coarse: 7, env: { a: 0, d: 60, s: 100, r: 14 } },
+    c1: CX(10, [4, 26, 0, 0, 70, 30, 0, 10], [0, 50, 100, 12]),
+    tva: [104, 0, 60, 100, 16], sends: [45, 50, 18],
+    mfx: [27, 76, 0, 14, [56, 66, 64, 64, 64, 64]], cho: [2, 66, 20, [36, 68, 64, 64]], rev: [3, 48, [66, 46, 14, 70, 64]] }),
+  G("Grand Layer", 5, {
+    o1: { type: 1, pcmWave: 6, level: 108, formant: -2, env: { a: 0, d: 70, s: 26, r: 58 } },
+    o2: { type: 1, pcmWave: 4, level: 60, fine: 5, env: { a: 4, d: 68, s: 40, r: 60 } },
+    c1: CX(10, [0, 18, 0, 0, 78, 40, 0, 28], [0, 64, 38, 56]),
+    tva: [108, 2, 70, 30, 58], sends: [0, 36, 34], cho: [1, 56, 20, [28, 60, 64, 64]], rev: [4, 62, [76, 46, 24, 72, 64]] })
+);
+
+// ---------- BRASS / WINDS (cat 7) ----------
+PRESETS.push(
+  G("V-Brass", 7, {
+    o1: { type: 1, pcmWave: 5, level: 108, formant: 3, env: { a: 4, d: 56, s: 96, r: 34 } },
+    o2: { wave: 0, level: 74, fine: 7, env: { a: 6, d: 56, s: 96, r: 34 } },
+    c1: CX(10, [4, 30, 0, 0, 60, 25, 0, 58], [14, 56, 70, 36]),
+    tva: [108, 6, 58, 95, 36], sends: [0, 40, 28], cho: [1, 64, 20, [40, 62, 64, 64]], rev: [4, 58, [74, 48, 22, 70, 64]] }),
+  G("Brass Section", 7, {
+    o1: { type: 1, pcmWave: 5, level: 104, formant: 0, env: { a: 8, d: 56, s: 98, r: 36 } },
+    o2: { type: 1, pcmWave: 5, level: 84, formant: 6, fine: -8, env: { a: 10, d: 56, s: 98, r: 38 } },
+    c1: CX(10, [4, 34, 0, 0, 62, 30, 0, 54], [16, 56, 74, 38]),
+    tva: [104, 10, 58, 96, 40], sends: [0, 48, 30], cho: [2, 68, 22, [36, 66, 64, 64]], rev: [4, 60, [76, 50, 24, 68, 64]] }),
+  G("Synth Horn", 7, { mono: true,
+    o1: { wave: 0, level: 106, fat: 40, env: { a: 6, d: 56, s: 100, r: 34 } },
+    o2: { wave: 0, level: 78, coarse: -12, env: { a: 8, d: 56, s: 100, r: 34 } },
+    c1: CX(10, [4, 38, 0, 0, 62, 25, 0, 50], [18, 56, 76, 36]),
+    c2: CX(1, [26, 66, 0, 100], [0, 54, 100, 34]),
+    tva: [106, 8, 58, 96, 36], sends: [40, 0, 28],
+    mfx: [11, 62, 0, 26, [36, 68, 48, 64, 32, 64]], rev: [4, 56, [72, 48, 22, 70, 64]] }),
+  G("Trumpet", 7, { mono: true, porta: 8,
+    o1: { type: 1, pcmWave: 5, level: 106, formant: 8, env: { a: 4, d: 54, s: 100, r: 30 } },
+    o2: { wave: 1, pw: -10, level: 58, coarse: 12, env: { a: 6, d: 54, s: 96, r: 30 } },
+    c1: CX(10, [1, 50, 0, 0, 74, 45, 0, 46], [10, 54, 78, 32]),
+    tva: [108, 6, 56, 96, 32], sends: [42, 0, 26],
+    mfx: [11, 62, 0, 24, [34, 70, 46, 64, 30, 64]], rev: [4, 54, [70, 48, 20, 70, 64]] }),
+  G("Horn Swell", 7, {
+    o1: { type: 1, pcmWave: 5, level: 104, formant: -5, env: { a: 24, d: 62, s: 100, r: 50 } },
+    o2: { wave: 0, level: 60, coarse: -12, env: { a: 28, d: 62, s: 100, r: 54 } },
+    c1: CX(10, [4, 30, 0, 0, 58, 25, 0, 56], [34, 64, 80, 52]),
+    tva: [106, 26, 64, 100, 56], sends: [0, 40, 42], cho: [3, 66, 24, [30, 68, 64, 64]], rev: [5, 66, [82, 50, 26, 68, 64]] })
+);
+
+// ---------- PLUCKS, BELLS, MALLETS, HITS (cat 8) ----------
+PRESETS.push(
+  G("Nylon Pluck", 8, {
+    o1: { type: 1, pcmWave: 9, level: 108, env: { a: 0, d: 62, s: 0, r: 46 } },
+    o2: { type: 1, pcmWave: 4, level: 58, fine: -5, env: { a: 0, d: 58, s: 0, r: 44 } },
+    c1: CX(10, [4, 34, 0, 0, 70, 35, 0, 44], [0, 60, 10, 46]),
+    tva: [106, 0, 64, 0, 48], sends: [40, 36, 26],
+    mfx: [11, 64, 0, 24, [42, 70, 50, 64, 36, 64]], cho: [1, 54, 20, [34, 60, 64, 64]], rev: [4, 58, [74, 46, 22, 72, 64]] }),
+  G("Synth Pluck", 8, {
+    o1: { wave: 0, level: 106, env: { a: 0, d: 56, s: 0, r: 34 } },
+    o2: { wave: 1, pw: -12, level: 70, coarse: 12, env: { a: 0, d: 50, s: 0, r: 32 } },
+    c1: CX(10, [4, 58, 0, 0, 64, 40, 0, 64], [0, 54, 10, 34]),
+    tva: [108, 0, 58, 0, 36], sends: [46, 0, 24],
+    mfx: [11, 68, 0, 26, [38, 74, 46, 64, 40, 64]], rev: [4, 56, [72, 46, 22, 72, 64]] }),
+  G("Koto Pluck", 8, {
+    o1: { type: 1, pcmWave: 9, level: 108, formant: 6, env: { a: 0, d: 60, s: 0, r: 44 } },
+    o2: { type: 1, pcmWave: 11, level: 58, coarse: 12, formant: 4, env: { a: 0, d: 54, s: 0, r: 40 } },
+    c1: CX(10, [1, 36, 0, 0, 78, 45, 0, 40], [0, 58, 10, 44]),
+    tva: [108, 0, 62, 0, 46], sends: [48, 0, 26],
+    mfx: [10, 64, 0, 24, [36, 72, 48, 64, 64, 64]], rev: [4, 58, [74, 46, 22, 72, 64]] }),
+  G("Muted Pluck", 8, {
+    o1: { wave: 1, pw: 14, level: 108, env: { a: 0, d: 50, s: 14, r: 26 } },
+    o2: { type: 1, pcmWave: 9, level: 70, env: { a: 0, d: 56, s: 0, r: 30 } },
+    c1: CX(10, [1, 46, 0, 0, 72, 35, 0, 44], [0, 52, 20, 28]),
+    tva: [110, 0, 52, 16, 28], sends: [44, 0, 18],
+    mfx: [11, 62, 0, 20, [32, 70, 46, 64, 32, 64]], rev: [2, 46, [62, 46, 12, 72, 64]] }),
+  G("Harp Gliss", 8, {
+    o1: { type: 1, pcmWave: 9, level: 106, env: { a: 0, d: 64, s: 0, r: 54 } },
+    o2: { wave: 2, level: 60, coarse: 12, env: { a: 0, d: 58, s: 0, r: 50 } },
+    c1: CX(10, [0, 28, 0, 0, 78, 40, 0, 30], [0, 62, 10, 54]),
+    tva: [106, 0, 66, 0, 56], sends: [42, 0, 34],
+    mfx: [11, 66, 0, 30, [40, 70, 52, 64, 36, 64]], rev: [5, 66, [82, 46, 24, 72, 64]] }),
+  G("Marimba Pluck", 8, {
+    o1: { type: 1, pcmWave: 11, level: 108, coarse: -12, formant: -3, env: { a: 0, d: 58, s: 0, r: 40 } },
+    o2: { type: 1, pcmWave: 9, level: 66, env: { a: 0, d: 54, s: 0, r: 38 } },
+    c1: CX(10, [0, 24, 0, 0, 70, 40, 0, 38], [0, 56, 8, 40]),
+    tva: [108, 0, 60, 0, 42], sends: [0, 0, 24], cho: [1, 50, 18, [30, 58, 64, 64]], rev: [4, 54, [70, 46, 20, 72, 64]] }),
+  G("V-Bell", 8, {
+    o1: { type: 1, pcmWave: 7, level: 104, env: { a: 0, d: 76, s: 0, r: 78 } },
+    o2: { type: 1, pcmWave: 11, level: 66, coarse: 12, env: { a: 0, d: 68, s: 0, r: 72 } },
+    c1: CX(10, [0, 30, 0, 0, 88, 35, 0, 34], [0, 74, 0, 70]),
+    tva: [104, 0, 78, 0, 80], sends: [46, 0, 36],
+    mfx: [11, 66, 0, 32, [42, 76, 52, 64, 40, 64]], rev: [5, 70, [86, 42, 24, 74, 64]] }),
+  G("Tubular Bells", 8, {
+    o1: { type: 1, pcmWave: 7, level: 104, formant: -7, env: { a: 0, d: 78, s: 0, r: 84 } },
+    o2: { type: 1, pcmWave: 7, level: 60, coarse: 12, formant: 5, env: { a: 0, d: 70, s: 0, r: 78 } },
+    c1: CX(10, [0, 34, 0, 0, 82, 30, 0, 30], [0, 76, 0, 76]),
+    tva: [104, 0, 80, 0, 86], sends: [0, 0, 42], cho: [3, 58, 22, [26, 64, 64, 64]], rev: [5, 74, [90, 42, 28, 70, 64]] }),
+  G("Music Box", 8, {
+    o1: { type: 1, pcmWave: 11, level: 104, formant: 6, env: { a: 0, d: 70, s: 0, r: 66 } },
+    o2: { type: 1, pcmWave: 7, level: 62, coarse: 12, env: { a: 0, d: 64, s: 0, r: 62 } },
+    c1: CX(10, [0, 26, 0, 0, 92, 30, 0, 24], [0, 68, 0, 62]),
+    tva: [104, 0, 72, 0, 68], sends: [46, 0, 32],
+    mfx: [11, 64, 0, 30, [44, 74, 50, 64, 42, 64]], rev: [4, 64, [80, 44, 22, 76, 64]] }),
+  G("Vibraphone", 8, {
+    o1: { type: 1, pcmWave: 11, level: 104, coarse: -12, env: { a: 0, d: 72, s: 10, r: 70 } },
+    o2: { type: 1, pcmWave: 6, level: 62, env: { a: 0, d: 62, s: 0, r: 64 } },
+    c1: CX(10, [0, 22, 0, 0, 80, 35, 0, 28], [0, 70, 14, 66]),
+    tva: [106, 0, 72, 12, 72], tl: [1, 54, 0, false, 0, 24], sends: [40, 0, 32],
+    mfx: [26, 76, 0, 22, [46, 54, 64, 64, 64, 64]], rev: [4, 62, [78, 46, 22, 72, 64]] }),
+  G("Steel Drum", 8, {
+    o1: { type: 1, pcmWave: 11, level: 106, formant: 9, env: { a: 0, d: 58, s: 0, r: 40 } },
+    o2: { type: 1, pcmWave: 9, level: 68, coarse: 7, env: { a: 0, d: 54, s: 0, r: 38 } },
+    c1: CX(10, [1, 40, 0, 0, 84, 35, 0, 38], [0, 56, 8, 42]),
+    tva: [106, 0, 60, 0, 42], sends: [46, 0, 26],
+    mfx: [11, 64, 0, 24, [38, 70, 48, 64, 36, 64]], rev: [2, 54, [64, 46, 14, 72, 64]] }),
+  G("Orchestra Hit", 8, {
+    o1: { type: 1, pcmWave: 14, level: 110, env: { a: 0, d: 60, s: 0, r: 54 } },
+    o2: { type: 1, pcmWave: 5, level: 78, coarse: 7, env: { a: 0, d: 58, s: 0, r: 52 } },
+    c1: CX(10, [0, 36, 0, 0, 76, 35, 0, 38], [0, 58, 8, 54]),
+    tva: [108, 0, 62, 0, 56], sends: [0, 46, 34], cho: [2, 62, 24, [34, 64, 64, 64]], rev: [4, 66, [80, 48, 24, 72, 64]] })
+);
+// ---------- MELODIC / RHYTHMIC SEQUENCE AND ARPEGGIO (cat 9, 10, 11) ----------
+PRESETS.push(
+  G("V-Sequencer", 9, { tempo: 118, arp: [0, 3, 1, 15, 58, 105],
+    o1: { wave: 0, level: 106, env: { a: 0, d: 50, s: 80, r: 28 } },
+    o2: { wave: 1, pw: -16, level: 70, coarse: 12, env: { a: 0, d: 48, s: 60, r: 26 } },
+    c1: CX(10, [4, 48, 0, 0, 68, 35, 0, 46], [0, 52, 50, 30]),
+    tva: [106, 0, 52, 80, 30], sends: [46, 0, 22],
+    mfx: [11, 66, 0, 26, [35, 72, 50, 64, 38, 64]], rev: [3, 54] }),
+  G("Bubble Seq", 9, { tempo: 104, arp: [3, 3, 1, 15, 48, 100],
+    o1: { wave: 3, level: 104, env: { a: 0, d: 48, s: 40, r: 30 } },
+    o2: { type: 1, pcmWave: 9, level: 74, env: { a: 0, d: 50, s: 0, r: 32 } },
+    c1: CX(10, [1, 60, 0, 0, 72, 40, 14, 40], [0, 50, 30, 32], [0, 50, 0, false]),
+    tva: [106, 0, 52, 50, 32], sends: [50, 0, 24],
+    mfx: [11, 68, 0, 28, [32, 74, 54, 64, 42, 64]], rev: [4, 58, [76, 46, 22, 72, 64]] }),
+  G("Echo Melody", 9, { tempo: 96, arp: [4, 2, 0, 15, 70, 96],
+    o1: { type: 1, pcmWave: 6, level: 108, env: { a: 0, d: 62, s: 24, r: 48 } },
+    o2: { wave: 3, level: 58, coarse: 12, env: { a: 0, d: 50, s: 0, r: 46 } },
+    c1: CX(10, [0, 24, 0, 0, 78, 40, 0, 28], [0, 60, 34, 48]),
+    tva: [108, 0, 62, 26, 48], sends: [55, 0, 30],
+    mfx: [12, 72, 0, 32, [52, 70, 64, 64, 44, 64]], rev: [4, 62, [78, 46, 24, 72, 64]] }),
+  G("Gate Pad", 10, { tempo: 124, arp: [0, 3, 0, 15, 38, 108],
+    o1: { wave: 11, fat: 80, level: 102, env: { a: 4, d: 62, s: 100, r: 40 } },
+    o2: { wave: 0, level: 66, coarse: -12, env: { a: 8, d: 62, s: 100, r: 42 } },
+    c1: CX(10, [4, 40, 0, 0, 72, 30, 20, 30], [10, 62, 70, 42], [0, 26, 0, false]),
+    tva: [104, 6, 64, 96, 42], sends: [45, 40, 34], cho: [3, 68, 24, [28, 72, 64, 64]], rev: [4, 64, [80, 48, 24, 70, 64]] }),
+  G("Pulse Rhythm", 10, { tempo: 112, arp: [5, 2, 0, 15, 46, 110],
+    o1: { wave: 1, pw: 8, level: 106, env: { a: 0, d: 52, s: 70, r: 26 } },
+    o2: { wave: 0, level: 66, coarse: -12, env: { a: 0, d: 52, s: 70, r: 26 } },
+    c1: CX(10, [4, 62, 0, 0, 64, 30, 34, 36], [0, 54, 50, 28], [1, 44, 0, false]),
+    tva: [106, 0, 54, 74, 28], sends: [48, 0, 24],
+    mfx: [11, 66, 0, 26, [34, 72, 54, 64, 36, 64]], rev: [3, 54] }),
+  G("Acid Sequence", 9, { tempo: 126, mono: true, legato: true, porta: 10, oct: -1, arp: [4, 3, 0, 15, 42, 112],
+    o1: { wave: 0, level: 116, env: { a: 0, d: 48, s: 80, r: 24 } },
+    c1: CX(16, [46, 88, 52, 30, 40, 20, 0, 127], [0, 56, 26, 26]),
+    tva: [114, 0, 52, 80, 24], sends: [68, 0, 10],
+    mfx: [5, 80, 0, 18, [58, 74, 70, 64, 64, 64]], rev: [1, 44] }),
+  G("V-Arp", 11, { tempo: 116, arp: [2, 3, 2, 15, 60, 104],
+    o1: { type: 1, pcmWave: 9, level: 108, env: { a: 0, d: 58, s: 0, r: 40 } },
+    o2: { wave: 0, level: 64, coarse: 12, env: { a: 0, d: 54, s: 0, r: 36 } },
+    c1: CX(10, [4, 46, 0, 0, 72, 40, 0, 52], [0, 58, 10, 42]),
+    tva: [108, 0, 60, 0, 42], sends: [46, 0, 28],
+    mfx: [11, 68, 0, 30, [36, 74, 50, 64, 40, 64]], rev: [4, 60, [76, 46, 22, 72, 64]] }),
+  G("Dream Arp", 11, { tempo: 100, arp: [0, 3, 1, 15, 66, 96],
+    o1: { type: 1, pcmWave: 11, level: 102, env: { a: 0, d: 64, s: 0, r: 56 } },
+    o2: { type: 1, pcmWave: 15, level: 76, coarse: 12, env: { a: 8, d: 68, s: 80, r: 60 } },
+    c1: CX(10, [0, 30, 0, 0, 76, 35, 12, 32], [6, 64, 40, 58], [0, 24, 0, false]),
+    tva: [102, 4, 66, 30, 62], sends: [50, 0, 48],
+    mfx: [18, 78, 22, 36, [22, 74, 64, 64, 64, 64]], rev: [5, 72, [88, 46, 28, 70, 64]] }),
+  G("Hyper Arp", 11, { tempo: 130, arp: [2, 3, 1, 15, 50, 110],
+    o1: { wave: 11, fat: 90, level: 104, env: { a: 0, d: 54, s: 50, r: 30 } },
+    o2: { wave: 1, pw: -14, level: 66, coarse: 12, env: { a: 0, d: 50, s: 40, r: 28 } },
+    c1: CX(11, [4, 56, 0, 0, 70, 35, 16, 48], [0, 54, 40, 32]),
+    tva: [104, 0, 56, 54, 32], sends: [48, 30, 28],
+    mfx: [11, 68, 20, 28, [36, 74, 52, 64, 40, 64]], cho: [2, 64, 20, [36, 68, 64, 64]], rev: [4, 60, [76, 46, 22, 72, 64]] })
+);
+
+// ---------- FX / NOISE / AMBIENT (cat 12) ----------
+PRESETS.push(
+  G("Wind Storm", 12, {
+    o1: { wave: 8, level: 106, env: { a: 40, d: 72, s: 100, r: 70 } },
+    o2: { wave: 8, level: 90, coarse: 7, env: { a: 50, d: 72, s: 100, r: 76 } },
+    c1: CX(10, [1, 62, 0, 0, 44, 10, 52, 30], [50, 76, 60, 74], [0, 18, 0, false]),
+    tva: [96, 46, 74, 100, 78], sends: [50, 0, 52],
+    mfx: [18, 78, 25, 34, [16, 68, 64, 64, 64, 64]], rev: [5, 74, [92, 46, 30, 66, 64]] }),
+  G("Sci-Fi Sweep", 12, { mono: true, porta: 20,
+    o1: { wave: 9, level: 100, env: { a: 6, d: 64, s: 96, r: 50 } },
+    o2: { wave: 8, level: 66, env: { a: 12, d: 64, s: 90, r: 54 } },
+    c1: CX(11, [4, 74, 20, 0, 40, 20, 40, 66], [66, 82, 60, 60], [1, 34, 0, false]),
+    tva: [100, 10, 68, 96, 54], sends: [55, 0, 44],
+    mfx: [11, 70, 0, 34, [44, 72, 62, 64, 44, 64]], rev: [5, 70, [86, 48, 26, 68, 64]] }),
+  G("Alien Comms", 12, { mono: true,
+    o1: { wave: 8, level: 90, env: { a: 0, d: 60, s: 90, r: 40 } },
+    o2: { wave: 0, coarse: 5, level: 80, env: { a: 0, d: 60, s: 90, r: 40 } },
+    mod: [1, 40],
+    c1: CX(14, [84, 64, 64, 70, 64, 64, 64, 64], [0, 60, 80, 40]),
+    c2: CX(10, [1, 56, 0, 0, 72, 20, 0, 42], [0, 60, 60, 40]),
+    tva: [104, 0, 62, 90, 42], sends: [58, 0, 48],
+    mfx: [11, 74, 0, 36, [42, 76, 66, 64, 46, 64]], rev: [5, 72, [88, 46, 28, 68, 64]] }),
+  G("Jet Plane", 12, {
+    o1: { wave: 8, level: 112, env: { a: 30, d: 70, s: 100, r: 60 } },
+    o2: { wave: 0, level: 70, coarse: -12, env: { a: 36, d: 70, s: 100, r: 64 } },
+    c1: CX(10, [1, 70, 0, 0, 60, 10, 46, 56], [70, 78, 50, 60], [2, 30, 0, false]),
+    tva: [98, 34, 72, 100, 64], sends: [45, 0, 46],
+    mfx: [20, 74, 0, 30, [20, 74, 58, 64, 64, 64]], rev: [5, 70, [84, 48, 26, 66, 64]] }),
+  G("Radio Static", 12, {
+    o1: { wave: 8, level: 104, env: { a: 0, d: 64, s: 96, r: 40 } },
+    o2: { wave: 8, level: 86, coarse: 11, env: { a: 0, d: 64, s: 96, r: 40 } },
+    c1: CX(15, [70, 50, 66, 104, 64, 64, 64, 64], [0, 60, 90, 40]),
+    tva: [100, 0, 66, 96, 42], tl: [5, 52, 0, false, 22, 0], sends: [60, 0, 30],
+    mfx: [39, 80, 0, 22, [30, 80, 64, 64, 64, 64]], rev: [4, 54, [68, 48, 20, 68, 64]] }),
+  G("V-Rez Sweep", 12, { mono: true, porta: 28,
+    o1: { wave: 0, level: 100, env: { a: 10, d: 64, s: 90, r: 46 } },
+    o2: { wave: 0, coarse: 7, level: 70, env: { a: 14, d: 64, s: 90, r: 48 } },
+    c1: CX(10, [4, 96, 0, 0, 46, 25, 32, 70], [64, 84, 58, 56], [1, 28, 0, false]),
+    tva: [102, 12, 68, 92, 50], sends: [50, 0, 44],
+    mfx: [11, 68, 0, 32, [42, 72, 64, 64, 46, 64]], rev: [5, 68, [84, 46, 26, 68, 64]] }),
+  G("Ghost Choir", 12, { mono: true,
+    o1: { type: 1, pcmWave: 2, level: 100, robot: true, env: { a: 30, d: 70, s: 100, r: 74 } },
+    o2: { wave: 8, level: 56, env: { a: 40, d: 70, s: 100, r: 78 } },
+    c1: CX(14, [46, 64, 64, 84, 64, 64, 64, 64], [34, 70, 85, 74]),
+    c2: CX(10, [0, 44, 0, 0, 66, 20, 22, 26], [36, 70, 80, 76], [0, 16, 0, false]),
+    tva: [98, 34, 72, 100, 80], sends: [52, 0, 56],
+    mfx: [18, 80, 0, 36, [16, 70, 64, 64, 64, 64]], rev: [5, 78, [92, 46, 32, 64, 64]] }),
+  G("Wave Seq", 12, {
+    o1: { wave: 6, level: 104, env: { a: 0, d: 60, s: 96, r: 40 } },
+    o2: { wave: 0, coarse: 7, level: 74, env: { a: 0, d: 60, s: 90, r: 40 } },
+    mod: [1, 50],
+    c1: CX(10, [4, 66, 0, 0, 64, 25, 0, 30], [0, 60, 70, 42], [5, 52, 0, true]),
+    c2: CX(8, [50, 70, 64, 64, 64, 64, 64, 64], [0, 60, 90, 42]),
+    tva: [104, 0, 62, 96, 42], sends: [52, 0, 30],
+    mfx: [11, 68, 0, 28, [38, 72, 58, 64, 44, 64]], rev: [4, 58, [78, 46, 22, 70, 64]] })
+);
+
+// ---------- ETHNIC (cat 13) ----------
+PRESETS.push(
+  G("Sitar Drone", 13, {
+    o1: { type: 1, pcmWave: 9, level: 106, formant: 4, env: { a: 0, d: 62, s: 10, r: 54 } },
+    o2: { wave: 0, level: 60, fine: 9, env: { a: 0, d: 60, s: 20, r: 54 } },
+    c1: CX(8, [66, 74, 64, 64, 64, 64, 64, 64], [0, 60, 60, 54]),
+    c2: CX(10, [1, 44, 0, 0, 78, 40, 0, 32], [0, 62, 20, 56]),
+    tva: [106, 0, 64, 20, 56], tl: [1, 48, 0, false, 0, 20], sends: [46, 0, 30],
+    mfx: [11, 66, 0, 28, [40, 70, 48, 64, 36, 64]], rev: [4, 60, [78, 46, 22, 72, 64]] }),
+  G("Shakuhachi", 13, { mono: true, porta: 14,
+    o1: { type: 1, pcmWave: 2, level: 104, formant: 7, formLfo: 10, env: { a: 18, d: 60, s: 96, r: 46 } },
+    o2: { wave: 8, level: 40, env: { a: 24, d: 60, s: 96, r: 48 } },
+    c1: CX(10, [1, 52, 0, 0, 72, 40, 8, 34], [22, 60, 80, 48]),
+    tva: [104, 20, 62, 96, 50], sends: [46, 0, 40],
+    mfx: [11, 64, 0, 32, [36, 72, 46, 64, 32, 64]], rev: [4, 66, [82, 48, 26, 70, 64]] })
+);
+// ---------- DRUM / PERCUSSION (cat 14) ----------
+PRESETS.push(
+  G("Synth Kick", 14, { mono: true, oct: -1,
+    o1: { wave: 3, level: 122, pitchEnv: 58, env: { a: 0, d: 42, s: 0, r: 12 } },
+    o2: { on: false },
+    c1: CX(10, [4, 26, 0, 0, 48, 0, 0, 20], [0, 42, 0, 12]),
+    tva: [122, 0, 42, 0, 14], sends: [36, 0, 0],
+    mfx: [5, 66, 0, 0, [30, 56, 64, 64, 64, 64]], rev: [0, 26, [40, 50, 10, 60, 64]] }),
+  G("Snare Noise", 14, { mono: true,
+    o1: { wave: 8, level: 112, env: { a: 0, d: 34, s: 0, r: 14 } },
+    o2: { wave: 2, level: 74, pitchEnv: 24, env: { a: 0, d: 30, s: 0, r: 12 } },
+    c1: CX(10, [1, 60, 0, 0, 86, 0, 0, 30], [0, 34, 0, 14]),
+    tva: [112, 0, 36, 0, 16], sends: [0, 0, 16], rev: [1, 40, [52, 50, 10, 64, 64]] }),
+  G("Hi-Hat Ticks", 14, { mono: true,
+    o1: { wave: 8, level: 112, env: { a: 0, d: 22, s: 0, r: 10 } },
+    o2: { wave: 8, level: 80, coarse: 19, env: { a: 0, d: 18, s: 0, r: 8 } },
+    c1: CX(10, [2, 50, 0, 0, 108, 0, 0, 10], [0, 24, 0, 10]),
+    tva: [112, 0, 24, 0, 10], sends: [0, 0, 0], rev: false }),
+  G("Tom Toms", 14, { mono: true, oct: -1,
+    o1: { wave: 3, level: 114, pitchEnv: 34, env: { a: 0, d: 48, s: 0, r: 20 } },
+    o2: { wave: 3, level: 64, coarse: 7, pitchEnv: 20, env: { a: 0, d: 40, s: 0, r: 18 } },
+    c1: CX(10, [4, 24, 0, 0, 62, 20, 0, 24], [0, 46, 0, 20]),
+    tva: [114, 0, 48, 0, 22], sends: [0, 0, 16], rev: [0, 38, [50, 50, 10, 60, 64]] }),
+  G("Clap Perc", 14, { mono: true,
+    o1: { wave: 8, level: 110, env: { a: 0, d: 40, s: 0, r: 16 } },
+    o2: { wave: 8, level: 90, coarse: 5, env: { a: 0, d: 34, s: 0, r: 14 } },
+    c1: CX(10, [1, 62, 0, 0, 78, 0, 0, 40], [0, 40, 0, 16]),
+    tva: [110, 0, 42, 0, 18], sends: [0, 0, 20], rev: [2, 44, [56, 50, 12, 64, 64]] }),
+  G("Cowbell Metal", 14, { mono: true,
+    o1: { wave: 1, pw: -6, level: 104, env: { a: 0, d: 42, s: 0, r: 16 } },
+    o2: { wave: 1, pw: -6, coarse: 19, fine: 7, level: 100, env: { a: 0, d: 40, s: 0, r: 16 } },
+    mod: [1, 30],
+    c1: CX(10, [1, 58, 0, 0, 90, 0, 0, 20], [0, 42, 0, 16]),
+    tva: [106, 0, 44, 0, 18], sends: [0, 0, 16], rev: [1, 38, [52, 50, 10, 64, 64]] })
+);
+
+// ---------- SYNTH (cat 1) ----------
+PRESETS.push(
+  G("V-Init Fat", 1, {
+    o1: { wave: 11, fat: 60, level: 108, env: { a: 0, d: 55, s: 100, r: 40 } },
+    o2: { wave: 0, level: 64, coarse: -12, env: { a: 0, d: 55, s: 100, r: 40 } },
+    c1: CX(10, [4, 30, 0, 0, 72, 30, 0, 36], [0, 58, 70, 42]),
+    tva: [108, 0, 58, 96, 42], sends: [0, 0, 22], rev: [3, 56] }),
+  G("Reso Saw", 1, {
+    o1: { wave: 0, level: 108, env: { a: 0, d: 55, s: 96, r: 36 } },
+    o2: { on: false },
+    c1: CX(10, [4, 102, 0, 0, 56, 30, 26, 44], [0, 58, 60, 38], [0, 36, 0, false]),
+    tva: [106, 0, 58, 92, 38], sends: [40, 0, 20],
+    mfx: [11, 62, 0, 22, [36, 70, 50, 64, 34, 64]], rev: [3, 54] }),
+  G("PWM Strings", 1, {
+    o1: { wave: 1, pw: 0, pwLfo: 34, level: 104, env: { a: 20, d: 62, s: 100, r: 58 } },
+    o2: { wave: 1, pw: 20, pwLfo: -28, level: 78, fine: -7, env: { a: 24, d: 62, s: 100, r: 62 } },
+    c1: CX(10, [4, 26, 0, 0, 70, 30, 10, 20], [24, 62, 85, 60]),
+    tva: [104, 24, 64, 100, 64], sends: [0, 52, 36], cho: [3, 72, 24, [24, 70, 64, 64]], rev: [4, 58, [74, 48, 22, 68, 64]] }),
+  G("Ring Synth", 1, {
+    o1: { wave: 1, pw: -10, level: 102, env: { a: 0, d: 58, s: 70, r: 38 } },
+    o2: { wave: 3, coarse: 19, level: 96, env: { a: 0, d: 58, s: 70, r: 38 } },
+    mod: [1, 24],
+    c1: CX(10, [1, 50, 0, 0, 78, 30, 16, 34], [0, 58, 60, 40]),
+    tva: [104, 0, 60, 72, 40], sends: [46, 0, 26],
+    mfx: [23, 72, 0, 22, [22, 66, 56, 64, 64, 64]], rev: [3, 56, [72, 46, 22, 70, 64]] }),
+  G("Sync Sweep", 1, { mono: true, porta: 12,
+    o1: { wave: 0, level: 104, env: { a: 0, d: 56, s: 90, r: 36 } },
+    o2: { wave: 0, coarse: 12, level: 100, env: { a: 0, d: 56, s: 40, r: 36 } },
+    mod: [4, 40],
+    c1: CX(10, [4, 44, 0, 0, 74, 30, 0, 44], [0, 58, 50, 38]),
+    tva: [104, 0, 58, 92, 38], sends: [46, 0, 24],
+    mfx: [11, 66, 0, 26, [38, 72, 52, 64, 36, 64]], rev: [3, 56] }),
+  G("Mono Synth", 1, { mono: true, legato: true, porta: 18,
+    o1: { wave: 0, level: 112, env: { a: 0, d: 52, s: 94, r: 28 } },
+    o2: { wave: 1, pw: -16, level: 76, coarse: -12, env: { a: 0, d: 52, s: 90, r: 28 } },
+    c1: CX(10, [4, 52, 0, 0, 62, 30, 0, 48], [0, 54, 56, 30]),
+    tva: [112, 0, 54, 92, 30], sends: [58, 0, 14],
+    mfx: [5, 74, 0, 12, [42, 68, 68, 64, 64, 64]], rev: [2, 48, [62, 46, 12, 72, 64]] })
+);
+
+// ---------- COMBINATION / OTHERS (cat 15) ----------
+PRESETS.push(
+  G("Split Bass Lead", 15, {
+    o1: { type: 1, pcmWave: 10, level: 112, formant: 2, env: { a: 0, d: 52, s: 70, r: 34 } },
+    o2: { wave: 0, coarse: 12, level: 74, env: { a: 4, d: 56, s: 90, r: 38 } },
+    c1: CX(10, [4, 40, 0, 0, 64, 40, 0, 42], [0, 56, 55, 36]),
+    tva: [110, 0, 56, 78, 38], sends: [46, 0, 22],
+    mfx: [11, 64, 0, 24, [36, 70, 50, 64, 34, 64]], rev: [3, 54],
+    mx: [[107, 43, 40, 0, 0], [108, 43, 30, 0, 0]] }),
+  G("Pad & Bell Layer", 15, {
+    o1: { type: 1, pcmWave: 15, level: 100, env: { a: 26, d: 70, s: 100, r: 74 } },
+    o2: { type: 1, pcmWave: 7, level: 74, coarse: 12, env: { a: 0, d: 72, s: 0, r: 70 } },
+    c1: CX(10, [0, 24, 0, 0, 70, 30, 12, 24], [30, 70, 85, 74], [0, 20, 10, false]),
+    tva: [102, 22, 72, 96, 78], sends: [50, 0, 50],
+    mfx: [18, 78, 22, 34, [20, 74, 64, 64, 64, 64]], rev: [5, 72, [86, 46, 28, 68, 64]] }),
+  G("Arp & Pad Dual", 15, { tempo: 108, arp: [0, 3, 1, 15, 62, 100],
+    o1: { type: 1, pcmWave: 9, level: 106, env: { a: 0, d: 56, s: 0, r: 40 } },
+    o2: { type: 1, pcmWave: 15, level: 84, coarse: 12, env: { a: 24, d: 70, s: 96, r: 72 } },
+    c1: CX(10, [4, 44, 0, 0, 72, 35, 10, 46], [10, 60, 50, 46], [0, 24, 0, false]),
+    tva: [104, 4, 62, 60, 56], sends: [48, 0, 40],
+    mfx: [11, 68, 0, 32, [36, 74, 52, 64, 40, 64]], rev: [4, 62, [80, 48, 24, 70, 64]] }),
+  G("Matrix Morph", 15, { mono: true, porta: 10,
+    o1: { wave: 0, level: 106, fat: 50, env: { a: 0, d: 56, s: 95, r: 36 } },
+    o2: { wave: 1, pw: 12, level: 74, coarse: 12, env: { a: 0, d: 56, s: 90, r: 36 } },
+    c1: CX(10, [4, 50, 0, 0, 64, 30, 0, 44], [2, 56, 65, 38]),
+    tva: [106, 0, 58, 94, 38], sends: [52, 0, 24],
+    mfx: [11, 66, 0, 26, [36, 72, 52, 64, 36, 64]], rev: [3, 56],
+    mx: [[105, 43, 50, 74, 34], [106, 44, 50, 78, 30], [104, 75, 40, 0, 0]] })
+);
+// END OF EXTENDED BANK
+
 
 
 // ===== engine.js =====
@@ -592,7 +1287,7 @@ function loadPatch(idx, fromMidi) {
   var p = PRESETS[idx], st = deepMerge(basePatch(), clone(p.s));
   st.patchNum = idx; st.name = p.name; st.category = p.cat;
   delete st.quiet;
-  S = st; UI.loaded = clone(st);
+  S = st; UI.loaded = clone(st); UI.openUser = null;
   UI.padHold = UI.padHold || false;
   if (!S.controllers) S.controllers = { c1: 0, c2: 0, beam: 64, padX: 64, padY: 64 };
   engine.sendState(); engine.sendCtls();
@@ -997,6 +1692,193 @@ function onAudioStarted() {
 function onAudioState() { renderTopbar(); }
 
 
+// ===== saves.js =====
+// VXT Web: My Patches (local storage), save dialog, bank export / import.
+// Factory presets in PRESETS are never changed. User patches live under one localStorage key.
+
+var MY_KEY = 'vxtweb.my.v1';
+var BANK_FORMAT = 'vxt-web-bank';
+
+function myList() {
+  try {
+    var a = JSON.parse(localStorage.getItem(MY_KEY) || '[]');
+    if (!Array.isArray(a)) return [];
+    return a.filter(function (p) { return p && typeof p.name === 'string' && p.s && p.s.zone; });
+  } catch (e) { return []; }
+}
+function myWrite(list) {
+  try { localStorage.setItem(MY_KEY, JSON.stringify(list.slice(0, 200))); return true; } catch (e) { return false; }
+}
+function cleanName(n) {
+  n = String(n == null ? '' : n).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 16);
+  return n || 'My Patch';
+}
+function newId() { return 'u' + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36); }
+function mySave(name) {
+  var list = myList();
+  var nm = cleanName(name);
+  var st = clone(S);
+  st.name = nm; st.category = clamp(S.category | 0, 1, 15); st.patchNum = -1;
+  st.quiet = undefined; delete st.quiet;
+  var ent = { id: newId(), name: nm, cat: st.category, saved: new Date().toISOString(), s: st };
+  var replaced = false;
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].name.toLowerCase() === nm.toLowerCase()) { ent.id = list[i].id; list[i] = ent; replaced = true; break; }
+  }
+  if (!replaced) list.unshift(ent);
+  var ok = myWrite(list);
+  return { ok: ok, replaced: replaced, entry: ent, count: list.length };
+}
+function myFind(id) {
+  var list = myList();
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+  return null;
+}
+function myDelete(id) {
+  var list = myList(), out = [];
+  for (var i = 0; i < list.length; i++) if (list[i].id !== id) out.push(list[i]);
+  return myWrite(out);
+}
+function myLoadById(id) {
+  var p = myFind(id);
+  if (!p) return false;
+  var st = deepMerge(basePatch(), clone(p.s));
+  if (!st.matrix || st.matrix.length !== 8) st.matrix = matrixDefault();
+  if (!st.controllers) st.controllers = { c1: 0, c2: 0, beam: 64, padX: 64, padY: 64 };
+  st.patchNum = -1; st.name = p.name; st.category = clamp(p.cat | 0, 1, 15);
+  delete st.quiet;
+  S = st; UI.loaded = clone(st); UI.openUser = p.id;
+  engine.panic(); engine.sendState(); engine.sendCtls();
+  saveLater(); renderAll();
+  return true;
+}
+
+// ---------------- bank export / import ----------------
+function bankExportText(list) {
+  var src = list || myList();
+  var patches = src.map(function (p) {
+    var st = clone(p.s); st.name = p.name; st.category = p.cat; delete st.quiet;
+    return { name: p.name, cat: p.cat, s: st };
+  });
+  return JSON.stringify({ format: BANK_FORMAT, version: 1, app: 'VXT Web', exported: new Date().toISOString(), patches: patches });
+}
+function bankParse(text) {
+  var obj;
+  try { obj = JSON.parse(String(text || '')); } catch (e) { return { ok: false, error: 'The file is not valid JSON.' }; }
+  if (!obj || typeof obj !== 'object' || obj.format !== BANK_FORMAT || !Array.isArray(obj.patches)) return { ok: false, error: 'This is not a VXT Web bank file.' };
+  if (obj.version !== 1) return { ok: false, error: 'Unsupported bank version.' };
+  var out = [];
+  for (var i = 0; i < obj.patches.length && out.length < 200; i++) {
+    var p = obj.patches[i];
+    if (!p || typeof p !== 'object' || typeof p.name !== 'string' || !p.s || typeof p.s !== 'object' || !p.s.zone || typeof p.s.zone !== 'object') continue;
+    out.push({ name: cleanName(p.name), cat: clamp(p.cat | 0, 1, 15) || 1, s: p.s });
+  }
+  if (!out.length) return { ok: false, error: 'No valid patches found in the file.' };
+  return { ok: true, patches: out };
+}
+function bankImportText(text) {
+  var r = bankParse(text);
+  if (!r.ok) return r;
+  var list = myList(), added = 0, replaced = 0;
+  for (var i = 0; i < r.patches.length; i++) {
+    var p = r.patches[i], hit = -1;
+    for (var j = 0; j < list.length; j++) if (list[j].name.toLowerCase() === p.name.toLowerCase()) { hit = j; break; }
+    var ent = { id: hit >= 0 ? list[hit].id : newId(), name: p.name, cat: p.cat, saved: new Date().toISOString(), s: p.s };
+    if (hit >= 0) { list[hit] = ent; replaced++; } else { list.push(ent); added++; }
+  }
+  var ok = myWrite(list);
+  return { ok: ok, added: added, replaced: replaced, total: list.length, error: ok ? '' : 'Browser storage is full.' };
+}
+function bankDownloadFile() {
+  var list = myList();
+  if (!list.length) { UI.msg = 'No My Patches to export. Save a patch first.'; renderPage(); return false; }
+  try {
+    var text = bankExportText(list);
+    var blob = new Blob([text], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = h('a', { href: url, download: 'vxt-web-bank.json', style: { display: 'none' } });
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (e) {} }, 2000);
+    UI.msg = 'Export started: vxt-web-bank.json with ' + list.length + ' patch' + (list.length === 1 ? '' : 'es') + '. Save it to Files or Downloads.';
+    renderPage();
+    return true;
+  } catch (e) { UI.msg = 'Export failed: ' + (e && e.message || e); renderPage(); return false; }
+}
+
+// ---------------- save dialog (touch friendly) ----------------
+function closeSaveDialog() { var m = document.getElementById('savedlg'); if (m) m.remove(); }
+function openSaveDialog() {
+  closeSaveDialog();
+  var existing = myList();
+  var def = S.patchNum >= 0 ? (PRESETS[clamp(S.patchNum, 0, PRESETS.length - 1)].name) : (S.name || 'My Patch');
+  def = cleanName(S.name || def);
+  var input = h('input', { class: 'nameinput', id: 'saveName', type: 'text', maxlength: 16, value: def, autocomplete: 'off', autocapitalize: 'words', spellcheck: 'false', placeholder: 'PATCH NAME' });
+  var info = h('div', { class: 'note' }, 'The factory presets stay as they are. Saving stores a copy in My Patches on this device.');
+  function doSave() {
+    var nm = cleanName(input.value);
+    var r = mySave(nm);
+    closeSaveDialog();
+    UI.openUser = r.entry.id;
+    UI.msg = r.ok ? ('Saved "' + nm + '" to My Patches' + (r.replaced ? ' (replaced the older copy)' : '') + '. ' + r.count + ' saved patch' + (r.count === 1 ? '' : 'es') + '.') : 'Could not save: browser storage is unavailable.';
+    if (UI.page !== 'patches') UI.page = 'patches';
+    renderAll();
+  }
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); doSave(); } });
+  var dlg = h('div', { id: 'savedlg', class: 'modal', onclick: function (e) { if (e.target === dlg) closeSaveDialog(); } },
+    h('div', { class: 'sheet namedlg' },
+      h('div', { class: 'sheethead' }, h('span', { class: 'sheet-title' }, 'SAVE PATCH'), h('button', { class: 'btn small', onclick: closeSaveDialog }, 'CANCEL')),
+      h('div', { class: 'namebody' }, h('div', { class: 'subcap left' }, 'PATCH NAME  (16 CHARACTERS MAX)'), input, info,
+        h('div', { class: 'row wrap' },
+          h('button', { class: 'btn primary wide', id: 'saveConfirm', onclick: doSave }, 'SAVE'),
+          h('button', { class: 'btn', onclick: closeSaveDialog }, 'CANCEL')))));
+  document.body.appendChild(dlg);
+  setTimeout(function () { try { input.focus(); input.select(); } catch (e) {} }, 50);
+}
+
+// ---------------- PATCHES page pieces ----------------
+function patchesToolbar(parent) {
+  var file = h('input', { type: 'file', accept: '.json,application/json,text/plain', style: { display: 'none' }, onchange: function () {
+    var f = this.files && this.files[0]; if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      var r = bankImportText(String(rd.result || ''));
+      if (!r.ok) UI.msg = 'Import failed: ' + r.error;
+      else UI.msg = 'Import: added ' + r.added + ', replaced ' + r.replaced + '. My Patches now has ' + r.total + ' patch' + (r.total === 1 ? '' : 'es') + '.';
+      renderPage();
+    };
+    rd.onerror = function () { UI.msg = 'Could not read that file.'; renderPage(); };
+    rd.readAsText(f);
+    this.value = '';
+  } });
+  parent.appendChild(h('div', { class: 'row wrap pbar' },
+    h('button', { class: 'btn primary', id: 'savePatchBtn', onclick: openSaveDialog }, 'SAVE PATCH'),
+    h('button', { class: 'btn', id: 'exportBankBtn', onclick: bankDownloadFile }, 'EXPORT BANK'),
+    h('button', { class: 'btn', id: 'importBankBtn', onclick: function () { file.click(); } }, 'IMPORT BANK'),
+    file));
+}
+function myPatchesSection(parent) {
+  var list = myList();
+  parent.appendChild(h('div', { class: 'subhead' }, h('h3', null, 'MY PATCHES'), h('span', { class: 'sub' }, list.length + ' SAVED ON THIS DEVICE')));
+  if (!list.length) {
+    parent.appendChild(h('div', { class: 'note' }, 'No saved patches yet. Tweak a sound, then tap SAVE PATCH. Saved patches live in this browser only and work offline. Use EXPORT BANK to keep a file copy.'));
+    return;
+  }
+  var grid = h('div', { class: 'patchgrid' });
+  list.forEach(function (p) {
+    var arm = UI.deleteArm === p.id;
+    grid.appendChild(h('div', { class: 'patchitem user' + (S.patchNum < 0 && UI.openUser === p.id ? ' on' : '') },
+      h('span', { class: 'pnum' }, 'MY'),
+      h('button', { class: 'pnamebtn', onclick: function () { myLoadById(p.id); } }, h('span', { class: 'pname' }, p.name), h('span', { class: 'pcat' }, (CATEGORIES[p.cat] || 'Patch').toUpperCase() + '  ·  TAP TO LOAD')),
+      h('div', { class: 'pacts' },
+        h('button', { class: 'btn small', onclick: function () { myLoadById(p.id); } }, 'LOAD'),
+        arm ? h('button', { class: 'btn small on', onclick: function () { myDelete(p.id); UI.deleteArm = null; UI.msg = 'Deleted "' + p.name + '".'; if (UI.openUser === p.id) UI.openUser = null; renderPage(); } }, 'CONFIRM')
+            : h('button', { class: 'btn small', onclick: function () { UI.deleteArm = p.id; renderPage(); } }, 'DELETE'),
+        arm ? h('button', { class: 'btn small off', onclick: function () { UI.deleteArm = null; renderPage(); } }, 'NO') : null)));
+  });
+  parent.appendChild(grid);
+}
+
+
 // ===== pages-a.js =====
 // VXT Web pages A: HOME, PATCHES, OSC, FILTER.
 
@@ -1056,7 +1938,7 @@ function encoders() {
 // ---------------- HOME ----------------
 function pageHome(root) {
   var z = S.zone, wrap = h('div', { class: 'page home' });
-  var num = ((S.patchNum + 1) < 10 ? '00' : (S.patchNum + 1) < 100 ? '0' : '') + (S.patchNum + 1);
+  var num = S.patchNum < 0 ? 'USR' : (((S.patchNum + 1) < 10 ? '00' : (S.patchNum + 1) < 100 ? '0' : '') + (S.patchNum + 1));
   var numRow = h('div', { class: 'hnumrow' },
     h('button', { class: 'chev big', onclick: function () { loadPatch(S.patchNum - 1); } }, '‹'),
     h('div', { class: 'hnum', onclick: function () { openPicker('PATCH', presetArgs(), S.patchNum, function (v) { loadPatch(v); }); } }, num),
@@ -1069,7 +1951,8 @@ function pageHome(root) {
   var amtOut = h('span', { class: 'amountval' }, UI.randAmount + '%');
   var amt = h('input', { type: 'range', min: 0, max: 100, value: UI.randAmount, class: 'slider', oninput: function () { UI.randAmount = +this.value; amtOut.textContent = UI.randAmount + '%'; saveLater(); } });
   var right = h('div', { class: 'hright' }, title, cat,
-    h('div', { class: 'hrandrow' }, h('span', { class: 'hamountlbl' }, 'AMOUNT'), amt, amtOut, randBtn, undoBtn));
+    h('div', { class: 'hrandrow' }, h('span', { class: 'hamountlbl' }, 'AMOUNT'), amt, amtOut, randBtn, undoBtn,
+      h('button', { class: 'btn wide', id: 'homeSaveBtn', onclick: openSaveDialog }, 'SAVE PATCH')));
   wrap.appendChild(h('div', { class: 'hhead' }, numRow, right));
 
   // signal path
@@ -1168,11 +2051,16 @@ function randomize() {
 // ---------------- PATCHES ----------------
 function pagePatches(root) {
   var wrap = h('div', { class: 'page patches' });
-  wrap.appendChild(h('div', { class: 'pagehead' }, h('h2', null, 'PATCHES'), h('span', { class: 'sub' }, PRESETS.length + ' FACTORY PATCHES')));
+  wrap.appendChild(h('div', { class: 'pagehead' }, h('h2', null, 'PATCHES'), h('span', { class: 'sub' }, PRESETS.length + ' FACTORY PATCHES  ·  READ-ONLY')));
+  patchesToolbar(wrap);
+  if (UI.msg) wrap.appendChild(h('div', { class: 'savemsg', id: 'patchMsg' }, UI.msg));
+  myPatchesSection(wrap);
+  if (S.patchNum >= 0 && UI.openUser) UI.openUser = null;
+  wrap.appendChild(h('div', { class: 'subhead' }, h('h3', null, 'FACTORY'), h('span', { class: 'sub' }, 'TAP TO LOAD  ·  TWEAK, THEN SAVE PATCH TO KEEP A COPY')));
   var grid = h('div', { class: 'patchgrid' });
   PRESETS.forEach(function (p, i) {
     var num = (i + 1 < 10 ? '00' : i + 1 < 100 ? '0' : '') + (i + 1);
-    grid.appendChild(h('button', { class: 'patchitem' + (i === S.patchNum ? ' on' : ''), onclick: function () { loadPatch(i); } },
+    grid.appendChild(h('button', { class: 'patchitem' + (i === S.patchNum ? ' on' : ''), onclick: function () { UI.msg = ''; loadPatch(i); } },
       h('span', { class: 'pnum' }, num), h('span', { class: 'pname' }, p.name), h('span', { class: 'pcat' }, CATEGORIES[p.cat].toUpperCase())));
   });
   wrap.appendChild(grid);
@@ -1801,6 +2689,37 @@ function renderRMS(dsp, seconds) {
   if (bad) return -1;
   return Math.sqrt(sum / Math.max(1, count));
 }
+function renderFeatures(dsp, seconds) {
+  var sr = dsp.sr, chunk = 128, blocks = Math.ceil(seconds * sr / chunk), L = new Float32Array(chunk), R = new Float32Array(chunk);
+  var sum = 0, cnt = 0, bad = false, zc = 0, prev = 0, lp = 0, lp2 = 0, hp = 0, early = 0, ec = 0, late = 0, lc = 0;
+  var aLow = Math.exp(-2 * Math.PI * 300 / sr), aHigh = Math.exp(-2 * Math.PI * 2500 / sr);
+  for (var b = 0; b < blocks; b++) {
+    L.fill(0); R.fill(0);
+    dsp.render(L, R, chunk);
+    for (var i = 0; i < chunk; i++) {
+      var l = L[i], r = R[i];
+      if (!isFinite(l) || !isFinite(r)) bad = true;
+      var m = (l + r) * 0.5;
+      sum += l * l + r * r; cnt += 2;
+      if ((m >= 0) !== (prev >= 0)) zc++;
+      prev = m;
+      lp += (m - lp) * (1 - aLow); lp2 += (m - lp2) * (1 - aHigh); hp += Math.abs(m - lp2);
+      var idx = b * chunk + i;
+      if (idx < 0.1 * sr) { early += l * l + r * r; ec += 2; }
+      if (idx > (seconds - 0.2) * sr) { late += l * l + r * r; lc += 2; }
+    }
+  }
+  if (bad) return null;
+  var rms = Math.sqrt(sum / cnt);
+  return { rms: rms, zcr: zc / (blocks * chunk), low: Math.abs(lp) / Math.max(rms, 1e-4), high: hp / (blocks * chunk) / Math.max(rms, 1e-4),
+    early: Math.sqrt(early / Math.max(1, ec)) / Math.max(rms, 1e-4), late: Math.sqrt(late / Math.max(1, lc)) / Math.max(rms, 1e-4) };
+}
+function featureVec(f) {
+  return [Math.log10(f.rms + 1e-4) * 0.8, Math.log10(f.zcr * 100 + 0.05) * 0.5, f.low * 1.2, Math.log10(f.high + 0.01) * 0.6, f.early * 0.8, f.late * 0.8];
+}
+function featureDist(a, b) { var d = 0; for (var i = 0; i < a.length; i++) d += (a[i] - b[i]) * (a[i] - b[i]); return Math.sqrt(d); }
+var HOST_BEACON = /^https:\/\/static\.cloudflareinsights\.com\//;
+
 async function runSelfTest() {
   var out = [];
   function ok(name, cond, extra) { out.push((cond ? 'PASS ' : 'FAIL ') + name + (extra ? ' :: ' + extra : '')); }
@@ -1818,17 +2737,64 @@ async function runSelfTest() {
     var rmsRelease = renderRMS(dsp, 1.0);
     ok('note off releases cleanly', isFinite(rmsRelease) && dsp.voices.length <= 1, 'voices=' + dsp.voices.length);
 
-    // 2. all presets
-    var bad = [], silent = 0;
+    // 2. factory bank: metadata stays inside the engine's ranges
+    var bad = [], names = {}, seenDup = [];
+    ok('factory bank has ' + PRESETS.length + ' presets', PRESETS.length >= 120, 'count=' + PRESETS.length);
     for (var pi = 0; pi < PRESETS.length; pi++) {
-      var d2 = new DSP(44100), pst = deepMerge(basePatch(), clone(PRESETS[pi].s)); pst.patchNum = pi;
-      d2.setState(pst);
-      d2.noteOn(60, 110); if (pi % 3 === 1) d2.noteOn(67, 100);
-      var r = renderRMS(d2, 1.0);
-      if (r < 0) bad.push('NaN:' + (pi + 1));
-      else if (r < 1e-4) { bad.push('quiet:' + (pi + 1) + '=' + r.toFixed(6)); silent++; }
+      var pp = PRESETS[pi], nm = pp && pp.name, ps = pp && pp.s, pz = ps && ps.zone;
+      var why = '';
+      if (typeof nm !== 'string' || !nm.length || nm.length > 16) why = 'name';
+      else if (names[nm.toLowerCase()]) { why = 'dup'; seenDup.push(nm); } else names[nm.toLowerCase()] = 1;
+      if (!why && !(pp.cat >= 1 && pp.cat <= 15)) why = 'cat';
+      if (!why && (!pz || !pz.osc1)) why = 'zone';
+      if (!why) {
+        var gs = [pz.osc1, pz.osc2 || {}];
+        for (var gi = 0; gi < 2; gi++) {
+          var go = gs[gi];
+          if (go.type != null && !(go.type >= 0 && go.type <= 1)) why = 'osc' + (gi + 1) + '.type';
+          if (go.wave != null && !(go.wave >= 0 && go.wave <= 13)) why = 'osc' + (gi + 1) + '.wave';
+          if (go.pcmWave != null && !(go.pcmWave >= 1 && go.pcmWave <= 16)) why = 'osc' + (gi + 1) + '.pcmWave';
+        }
+        var cs = [pz.cosm1, pz.cosm2 || {}];
+        for (var ci = 0; ci < 2; ci++) {
+          var cc = cs[ci];
+          if (cc.type != null && !(cc.type >= 0 && cc.type <= 16)) why = 'cosm' + (ci + 1) + '.type';
+          if (cc.params) for (var cj = 0; cj < cc.params.length; cj++) if (typeof cc.params[cj] !== 'number' || !isFinite(cc.params[cj]) || cc.params[cj] < -128 || cc.params[cj] > 127) why = 'cosm' + (ci + 1) + '.params';
+        }
+        if (pz.mod && pz.mod.type != null && !(pz.mod.type >= 0 && pz.mod.type <= 4)) why = 'mod.type';
+        if (ps.mfx && ps.mfx.type != null && !(ps.mfx.type >= 0 && ps.mfx.type <= 41)) why = 'mfx.type';
+        if (ps.cho && ps.cho.type != null && !(ps.cho.type >= 0 && ps.cho.type <= 8)) why = 'cho.type';
+        if (ps.rev && ps.rev.type != null && !(ps.rev.type >= 0 && ps.rev.type <= 9)) why = 'rev.type';
+        if (ps.arp && ps.arp.on && !(ps.arp.grid >= 0 && ps.arp.grid <= 5 && ps.arp.motif >= 0 && ps.arp.motif <= 7)) why = 'arp';
+        if (pz.tva && pz.tva.lfo && !(pz.tva.lfo.wave >= 0 && pz.tva.lfo.wave <= 7)) why = 'tva.lfo';
+      }
+      if (why) bad.push((nm || ('#' + (pi + 1))) + ':' + why);
     }
-    ok('all ' + PRESETS.length + ' presets render finite audio', bad.length === 0, bad.join(','));
+    ok('all ' + PRESETS.length + ' factory presets are valid (name, category, types)', bad.length === 0 && seenDup.length === 0, bad.concat(seenDup).slice(0, 8).join(','));
+
+    // 2b. every preset renders finite audio and is audibly different from the others
+    bad = [];
+    var feats = [];
+    for (var pi2 = 0; pi2 < PRESETS.length; pi2++) {
+      var d2 = new DSP(44100), pst = deepMerge(basePatch(), clone(PRESETS[pi2].s)); pst.patchNum = pi2;
+      d2.setState(pst);
+      d2.noteOn(60, 110); if (pi2 % 3 === 1) d2.noteOn(67, 100);
+      var f2 = renderFeatures(d2, 0.8);
+      if (!f2) bad.push('NaN:' + (pi2 + 1));
+      else if (f2.rms < 1e-4) bad.push('quiet:' + (pi2 + 1) + '=' + f2.rms.toFixed(6));
+      feats.push(f2 ? featureVec(f2) : null);
+    }
+    ok('all ' + PRESETS.length + ' presets render finite audio', bad.length === 0, bad.slice(0, 6).join(','));
+    var closest = 1e9, closePair = '';
+    for (var fi = 0; fi < feats.length; fi++) {
+      if (!feats[fi]) continue;
+      for (var fj = fi + 1; fj < feats.length; fj++) {
+        if (!feats[fj]) continue;
+        var dd = featureDist(feats[fi], feats[fj]);
+        if (dd < closest) { closest = dd; closePair = PRESETS[fi].name + ' / ' + PRESETS[fj].name; }
+      }
+    }
+    ok('all ' + PRESETS.length + ' presets sound different from each other', closest > 0.03, 'closest=' + closest.toFixed(4) + ' (' + closePair + ')');
 
     // 3. COSM types
     bad = [];
@@ -1944,6 +2910,39 @@ async function runSelfTest() {
     ok('RANDOM changes patch and UNDO restores it', before !== after && before === undone);
     loadPatch(0); UI.page = prevPage; renderAll();
 
+    // 11a. My Patches: save, load, delete, export, import
+    var rawMy = null; try { rawMy = localStorage.getItem(MY_KEY); } catch (e) {}
+    try {
+      try { if (rawMy == null) localStorage.removeItem(MY_KEY); } catch (e) {}
+      var facN = PRESETS.length, facSig = JSON.stringify(PRESETS[0].s), fac3 = PRESETS[3].name;
+      loadPatch(3);
+      var origWave = S.zone.osc1.wave, newWave = (origWave + 3) % 14;
+      S.zone.osc1.wave = newWave; S.category = 2; S.name = 'Self Test Patch';
+      var sr1 = mySave('Self Test Patch');
+      var mine = myList().filter(function (p) { return p.name === 'Self Test Patch'; })[0];
+      ok('save stores a named user patch in local storage', sr1.ok && !!mine && sr1.count >= 1, 'count=' + sr1.count);
+      ok('saved patch keeps the edited sound and category', !!mine && mine.s.zone.osc1.wave === newWave && mine.cat === 2);
+      ok('factory presets stay read-only', PRESETS.length === facN && PRESETS[3].name === fac3 && JSON.stringify(PRESETS[0].s) === facSig);
+      loadPatch(0);
+      var loadedOk = myLoadById(mine.id);
+      ok('My Patch loads back with its name and edits', loadedOk && S.name === 'Self Test Patch' && S.patchNum === -1 && S.zone.osc1.wave === newWave && S.category === 2, S.name);
+      ok('user patch survives reload (stored under ' + MY_KEY + ')', (localStorage.getItem(MY_KEY) || '').indexOf('Self Test Patch') >= 0);
+      var bankText = bankExportText();
+      var parsed = JSON.parse(bankText);
+      ok('export makes a VXT Web bank file', parsed.format === 'vxt-web-bank' && parsed.version === 1 && parsed.patches.length === myList().length && parsed.patches.some(function (p) { return p.name === 'Self Test Patch'; }), 'patches=' + parsed.patches.length);
+      myWrite([]);
+      var imp = bankImportText(bankText);
+      var back = myList().filter(function (p) { return p.name === 'Self Test Patch'; })[0];
+      ok('import restores the saved bank', imp.ok && imp.added >= 1 && !!back && back.s.zone.osc1.wave === newWave, 'added=' + imp.added);
+      var impBad = bankImportText('{"hello":1}'), impBad2 = bankImportText('not json'), impBad3 = bankImportText('{"format":"vxt-web-bank","version":9,"patches":[]}');
+      ok('import rejects files that are not VXT Web banks', !impBad.ok && !impBad2.ok && !impBad3.ok);
+      var beforeDel = myList().length;
+      myDelete(back.id);
+      ok('delete removes the user patch', myList().length === beforeDel - 1 && !myList().some(function (p) { return p.name === 'Self Test Patch'; }));
+      loadPatch(0);
+    } catch (e) { out.push('FAIL save/export test exception :: ' + (e && e.message || e)); }
+    try { if (rawMy == null) localStorage.removeItem(MY_KEY); else localStorage.setItem(MY_KEY, rawMy); } catch (e) {}
+
     // 11b. every page renders without a page error
     var pgBad = [], prevPage2 = UI.page;
     for (var pgi = 0; pgi < PAGES.length; pgi++) {
@@ -1955,18 +2954,23 @@ async function runSelfTest() {
     UI.page = prevPage2; renderAll();
 
     // 12. offline / no network resources
-    var ext = [];
+    var ext = [], hostBeacon = false;
     try {
       var ent = performance.getEntriesByType('resource');
       for (var ei = 0; ei < ent.length; ei++) {
         var nm = ent[ei].name;
+        if (HOST_BEACON.test(nm)) { hostBeacon = true; continue; }
         if (nm.indexOf(location.origin) !== 0 && nm.indexOf('blob:') !== 0 && nm.indexOf('data:') !== 0) ext.push(nm);
       }
     } catch (e) {}
     var extNodes = document.querySelectorAll('script[src], link[href], img[src], iframe[src]');
-    for (var xi = 0; xi < extNodes.length; xi++) ext.push(extNodes[xi].outerHTML.slice(0, 80));
-    ok('no external network resources', ext.length === 0, ext.join(' | '));
-    ok('page is a single HTML file', document.scripts.length >= 1 && !document.querySelector('script[src]'));
+    for (var xi = 0; xi < extNodes.length; xi++) {
+      var elx = extNodes[xi];
+      if (elx.tagName === 'SCRIPT' && HOST_BEACON.test(elx.getAttribute('src') || '')) { hostBeacon = true; continue; }
+      ext.push(elx.outerHTML.slice(0, 80));
+    }
+    ok('no external network resources', ext.length === 0, ext.join(' | ') + (hostBeacon ? ' (ignored host-inserted Cloudflare analytics tag; not in the app file)' : ''));
+    ok('page is a single HTML file', document.scripts.length >= 1 && [].slice.call(document.querySelectorAll('script[src]')).every(function (s) { return HOST_BEACON.test(s.getAttribute('src') || ''); }), hostBeacon ? 'host analytics tag ignored' : '');
     // 13. worklet processor source (wrapper + DSP) runs and makes sound
     try {
       var captured = null;
